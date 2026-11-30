@@ -1,0 +1,431 @@
+{
+ "inputs": {
+  "wells": {
+   "W1": [
+    0.0,
+    0.0
+   ],
+   "W2": [
+    420.0,
+    150.0
+   ],
+   "W3": [
+    160.0,
+    500.0
+   ],
+   "W4": [
+    700.0,
+    460.0
+   ],
+   "W5": [
+    600.0,
+    -220.0
+   ]
+  },
+  "receptors": {
+   "R1": [
+    260.0,
+    260.0
+   ],
+   "R2": [
+    640.0,
+    140.0
+   ]
+  },
+  "cap_m3_per_week": [
+   490.0,
+   588.0,
+   392.0,
+   539.0,
+   441.0
+  ],
+  "ub_used_m3_per_week": [
+   470.59,
+   541.18,
+   352.94,
+   505.88,
+   400.0
+  ],
+  "demand_m3_per_week": [
+   400.0,
+   460.0,
+   300.0,
+   430.0,
+   340.0
+  ],
+  "eta": [
+   0.85,
+   0.85,
+   0.85,
+   0.85,
+   0.85
+  ],
+  "s0_m": [
+   0.1,
+   0.05
+  ],
+  "smax_m": [
+   0.55,
+   0.45
+  ],
+  "T_set_m2_per_day": [
+   15.0,
+   30.0,
+   60.0
+  ],
+  "S_set": [
+   0.002,
+   0.005,
+   0.01
+  ],
+  "connectivity": {
+   "H1": 1.0,
+   "H2": 1.8
+  },
+  "t_days": 7.0,
+  "distances_m": {
+   "R1": {
+    "W1": 367.7,
+    "W2": 194.2,
+    "W3": 260.0,
+    "W4": 483.3,
+    "W5": 588.2
+   },
+   "R2": {
+    "W1": 655.1,
+    "W2": 220.2,
+    "W3": 600.0,
+    "W4": 325.6,
+    "W5": 362.2
+   }
+  }
+ },
+ "alpha_nominal_m_per_m3wk": [
+  [
+   0.00011669,
+   0.00042802,
+   0.00026465,
+   4.468e-05,
+   1.707e-05
+  ],
+  [
+   8.79e-06,
+   0.00035405,
+   1.523e-05,
+   0.00016188,
+   0.00012184
+  ]
+ ],
+ "alpha_min": [
+  [
+   7.5e-06,
+   0.00019801,
+   6.451e-05,
+   4.5e-07,
+   2e-08
+  ],
+  [
+   0.0,
+   0.00012903,
+   2e-08,
+   1.83e-05,
+   8.45e-06
+  ]
+ ],
+ "alpha_max": [
+  [
+   0.00032363,
+   0.00099435,
+   0.00064725,
+   0.00018831,
+   0.00012938
+  ],
+  [
+   0.00010358,
+   0.00150961,
+   0.00012444,
+   0.00041989,
+   0.00033191
+  ]
+ ],
+ "scenario_ids": [
+  "T15_S0.002_H1",
+  "T15_S0.002_H2",
+  "T15_S0.005_H1",
+  "T15_S0.005_H2",
+  "T15_S0.01_H1",
+  "T15_S0.01_H2",
+  "T30_S0.002_H1",
+  "T30_S0.002_H2",
+  "T30_S0.005_H1",
+  "T30_S0.005_H2",
+  "T30_S0.01_H1",
+  "T30_S0.01_H2",
+  "T60_S0.002_H1",
+  "T60_S0.002_H2",
+  "T60_S0.005_H1",
+  "T60_S0.005_H2",
+  "T60_S0.01_H1",
+  "T60_S0.01_H2"
+ ],
+ "plans": [
+  {
+   "plan": "deterministic_nominal",
+   "x_m3_per_week": [
+    470.6,
+    541.2,
+    352.9,
+    505.9,
+    400.0
+   ],
+   "total_pumping_m3": 2270.6,
+   "unmet_m3": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "total_unmet_m3": 0.0,
+   "fulfilment_pct": 100.0,
+   "max_normalized_shortage": 0.0,
+   "nominal_drawdown_m": [
+    0.5094,
+    0.3817
+   ],
+   "worst_drawdown_m": [
+    1.1094,
+    1.2465
+   ],
+   "worst_margin_m": [
+    -0.5594,
+    -0.7965
+   ],
+   "scenarios_violated": 9,
+   "scenarios_total": 18
+  },
+  {
+   "plan": "scenario_robust_18",
+   "x_m3_per_week": [
+    470.6,
+    0.0,
+    296.4,
+    504.0,
+    400.0
+   ],
+   "total_pumping_m3": 1670.9,
+   "unmet_m3": [
+    0.0,
+    460.0,
+    48.1,
+    1.6,
+    0.0
+   ],
+   "total_unmet_m3": 509.7,
+   "fulfilment_pct": 73.59,
+   "max_normalized_shortage": 1.0,
+   "nominal_drawdown_m": [
+    0.2627,
+    0.189
+   ],
+   "worst_drawdown_m": [
+    0.55,
+    0.45
+   ],
+   "worst_margin_m": [
+    0.0,
+    0.0
+   ],
+   "scenarios_violated": 0,
+   "scenarios_total": 18
+  },
+  {
+   "plan": "box_robust_coefwise_max",
+   "x_m3_per_week": [
+    470.6,
+    0.0,
+    250.2,
+    446.2,
+    400.0
+   ],
+   "total_pumping_m3": 1567.0,
+   "unmet_m3": [
+    0.0,
+    460.0,
+    87.3,
+    50.7,
+    0.0
+   ],
+   "total_unmet_m3": 598.1,
+   "fulfilment_pct": 69.01,
+   "max_normalized_shortage": 1.0,
+   "nominal_drawdown_m": [
+    0.2479,
+    0.1789
+   ],
+   "worst_drawdown_m": [
+    0.5145,
+    0.4224
+   ],
+   "worst_margin_m": [
+    0.0355,
+    0.0276
+   ],
+   "scenarios_violated": 0,
+   "scenarios_total": 18
+  },
+  {
+   "plan": "budgeted_gamma2",
+   "x_m3_per_week": [
+    470.6,
+    85.7,
+    352.9,
+    505.9,
+    400.0
+   ],
+   "total_pumping_m3": 1815.1,
+   "unmet_m3": [
+    0.0,
+    387.2,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "total_unmet_m3": 387.2,
+   "fulfilment_pct": 79.94,
+   "max_normalized_shortage": 0.8417,
+   "nominal_drawdown_m": [
+    0.3144,
+    0.2205
+   ],
+   "worst_drawdown_m": [
+    0.6565,
+    0.5588
+   ],
+   "worst_margin_m": [
+    -0.1065,
+    -0.1088
+   ],
+   "scenarios_violated": 5,
+   "scenarios_total": 18
+  },
+  {
+   "plan": "scenario_robust_fair_lexicographic",
+   "x_m3_per_week": [
+    157.3,
+    180.9,
+    118.0,
+    169.1,
+    133.7
+   ],
+   "total_pumping_m3": 759.1,
+   "unmet_m3": [
+    266.3,
+    306.2,
+    199.7,
+    286.2,
+    226.3
+   ],
+   "total_unmet_m3": 1284.8,
+   "fulfilment_pct": 33.43,
+   "max_normalized_shortage": 0.6657,
+   "nominal_drawdown_m": [
+    0.2369,
+    0.1609
+   ],
+   "worst_drawdown_m": [
+    0.4375,
+    0.45
+   ],
+   "worst_margin_m": [
+    0.1125,
+    -0.0
+   ],
+   "scenarios_violated": 0,
+   "scenarios_total": 18
+  }
+ ],
+ "shadow_price_m3_usable_per_m_limit_nominal": [
+  0.0,
+  0.0
+ ],
+ "fairness_tau_star": 0.6657,
+ "fairness_frontier": [
+  {
+   "tau_cap": 1.0,
+   "feasible": true,
+   "fulfilment_pct": 73.59,
+   "total_unmet_m3": 509.7,
+   "max_normalized_shortage": 1.0,
+   "x_m3_per_week": [
+    470.6,
+    0.0,
+    296.4,
+    504.0,
+    400.0
+   ]
+  },
+  {
+   "tau_cap": 0.9,
+   "feasible": true,
+   "fulfilment_pct": 68.11,
+   "total_unmet_m3": 615.5,
+   "max_normalized_shortage": 0.9,
+   "x_m3_per_week": [
+    470.6,
+    54.1,
+    269.7,
+    352.1,
+    400.0
+   ]
+  },
+  {
+   "tau_cap": 0.8,
+   "feasible": true,
+   "fulfilment_pct": 60.97,
+   "total_unmet_m3": 753.3,
+   "max_normalized_shortage": 0.8,
+   "x_m3_per_week": [
+    470.6,
+    108.2,
+    222.7,
+    182.8,
+    400.0
+   ]
+  },
+  {
+   "tau_cap": 0.7,
+   "feasible": true,
+   "fulfilment_pct": 50.65,
+   "total_unmet_m3": 952.5,
+   "max_normalized_shortage": 0.7,
+   "x_m3_per_week": [
+    470.6,
+    162.4,
+    165.0,
+    151.8,
+    200.2
+   ]
+  },
+  {
+   "tau_cap": 0.6657,
+   "feasible": true,
+   "fulfilment_pct": 33.46,
+   "total_unmet_m3": 1284.3,
+   "max_normalized_shortage": 0.6657,
+   "x_m3_per_week": [
+    158.0,
+    180.9,
+    118.0,
+    169.1,
+    133.7
+   ]
+  }
+ ],
+ "shadow_price_m3_usable_per_m_limit_scenario_robust": [
+  1288.8,
+  105.5
+ ],
+ "price_of_robustness_pct": 26.41,
+ "E1_selfcheck": "passed (0.1, 1.0, 2.0 vs tabulated values, tol 1e-8)"
+}

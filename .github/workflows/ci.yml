@@ -1,0 +1,44 @@
+# KUAN CI — lint, type checks, tests and builds only. No deployment or publishing steps (ADR-002; approval gates AP-2…AP-5).
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: kuan_app
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: kuan_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kuan_app" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      KUAN_TEST_DATABASE_URL: postgresql://kuan_app:ci_only_password@localhost:5432/kuan_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run ruff check engine services scripts
+      - run: uv run ruff format --check engine services scripts
+      - run: uv run mypy engine/kuan_engine services/api/kuan_api
+      - run: uv run pytest -q
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run lint -w apps/web
+      - run: npm run typecheck -w apps/web
+      - run: npm run test -w apps/web
+      - run: npm run build -w apps/web

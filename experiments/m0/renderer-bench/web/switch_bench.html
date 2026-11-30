@@ -1,0 +1,36 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>context switch bench</title>
+<style>html,body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"/pkgs/three/package/build/three.module.js","three/addons/":"/pkgs/three/package/examples/jsm/"}}</script>
+<script src="/pkgs/vtkumd/package/vtk.js"></script>
+</head><body><div id="c" style="width:960px;height:540px"></div>
+<script type="module">
+// Simulates the landing (three.js) -> workspace (vtk.js) route transition: create, render, dispose, then create the second context.
+import * as THREE from 'three';
+import { makeField, heapMB } from '/web/field.js';
+const R = { test: 'context-switch', errors: [], steps: [] };
+const lost = { three: false };
+try {
+  const t0 = performance.now();
+  const r3 = new THREE.WebGLRenderer({ antialias: true }); r3.setPixelRatio(1); r3.setSize(960, 540); document.body.appendChild(r3.domElement);
+  r3.domElement.addEventListener('webglcontextlost', () => { lost.three = true; });
+  const sc = new THREE.Scene(); const cam = new THREE.PerspectiveCamera(45, 960 / 540, 0.1, 100); cam.position.set(3, 3, 3); cam.lookAt(0, 0, 0);
+  const g = new THREE.TorusKnotGeometry(1, 0.3, 256, 32); sc.add(new THREE.Mesh(g, new THREE.MeshNormalMaterial()));
+  for (let f = 0; f < 10; f++) r3.render(sc, cam);
+  R.steps.push({ step: 'three-rendered', ms: +(performance.now() - t0).toFixed(1), heapMB: heapMB() });
+  const t1 = performance.now();
+  g.dispose(); r3.dispose(); r3.forceContextLoss(); r3.domElement.remove();
+  await new Promise(r => setTimeout(r, 50));
+  R.steps.push({ step: 'three-disposed', ms: +(performance.now() - t1).toFixed(1), contextLostEvent: lost.three, heapMB: heapMB() });
+  const t2 = performance.now(); const V = window.vtk; const RC = V.Rendering.Core; const container = document.getElementById('c');
+  const rw = RC.vtkRenderWindow.newInstance(); const ren = RC.vtkRenderer.newInstance(); rw.addRenderer(ren);
+  const glw = V.Rendering.OpenGL.vtkRenderWindow.newInstance(); glw.setContainer(container); glw.setSize(960, 540); rw.addView(glw);
+  const it = RC.vtkRenderWindowInteractor.newInstance(); it.setView(glw); it.initialize(); it.bindEvents(container);
+  const img = V.Common.DataModel.vtkImageData.newInstance(); img.setDimensions(128, 128, 48); img.getPointData().setScalars(V.Common.Core.vtkDataArray.newInstance({ numberOfComponents: 1, values: makeField(128, 128, 48) }));
+  const m = RC.vtkVolumeMapper.newInstance(); m.setInputData(img); const v = RC.vtkVolume.newInstance(); v.setMapper(m); ren.addVolume(v); ren.resetCamera();
+  for (let f = 0; f < 5; f++) rw.render();
+  R.steps.push({ step: 'vtk-rendered-after-switch', ms: +(performance.now() - t2).toFixed(1), heapMB: heapMB() });
+  const canvases = document.querySelectorAll('canvas').length; R.canvasesInDom = canvases;
+} catch (e) { R.errors.push(String(e && e.stack || e).slice(0, 400)); }
+window.__BENCH_RESULT__ = R;
+</script></body></html>

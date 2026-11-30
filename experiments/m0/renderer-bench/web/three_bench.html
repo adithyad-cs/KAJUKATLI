@@ -1,0 +1,60 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>three bench</title>
+<style>html,body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"/pkgs/three/package/build/three.module.js","three/addons/":"/pkgs/three/package/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { VolumeRenderShader1 } from 'three/addons/shaders/VolumeShader.js';
+import { makeField, colormapRGBA, stats, heapMB, params } from '/web/field.js';
+const P = params(); const R = { engine: 'three', revision: THREE.REVISION, dims: `${P.nx}x${P.ny}x${P.nz}`, voxels: P.nx * P.ny * P.nz, mode: P.mode, canvas: `${P.w}x${P.h}`, errors: [] };
+try {
+  const tg0 = performance.now(); const data = makeField(P.nx, P.ny, P.nz); R.dataGenMs = +(performance.now() - tg0).toFixed(1);
+  const renderer = new THREE.WebGLRenderer({ antialias: false }); renderer.setPixelRatio(1); renderer.setSize(P.w, P.h); document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext(); const px = new Uint8Array(4); const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const scene = new THREE.Scene();
+  const cx = P.nx / 2, cy = P.ny / 2, cz = P.nz / 2, rad = 1.6 * Math.max(P.nx, P.ny, P.nz);
+  const camera = new THREE.PerspectiveCamera(45, P.w / P.h, 0.1, 10 * rad); camera.up.set(0, 0, 1);
+  let ang = 0; const place = () => { camera.position.set(cx + rad * Math.cos(ang), cy + rad * Math.sin(ang), cz + 0.6 * rad); camera.lookAt(cx, cy, cz); };
+  place();
+  const t0 = performance.now();
+  const tex = new THREE.Data3DTexture(data, P.nx, P.ny, P.nz); tex.format = THREE.RedFormat; tex.type = THREE.FloatType; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
+  const cm = new THREE.DataTexture(colormapRGBA(), 256, 1); cm.needsUpdate = true;
+  if (P.mode === 'mip' || P.mode === 'iso') {
+    const u = THREE.UniformsUtils.clone(VolumeRenderShader1.uniforms);
+    u.u_data.value = tex; u.u_size.value.set(P.nx, P.ny, P.nz); u.u_clim.value.set(0, 1); u.u_renderstyle.value = P.mode === 'mip' ? 0 : 1; u.u_renderthreshold.value = 0.3; u.u_cmdata.value = cm;
+    const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VolumeRenderShader1.vertexShader, fragmentShader: VolumeRenderShader1.fragmentShader, side: THREE.BackSide });
+    const geo = new THREE.BoxGeometry(P.nx, P.ny, P.nz); geo.translate(P.nx / 2 - 0.5, P.ny / 2 - 0.5, P.nz / 2 - 0.5);
+    scene.add(new THREE.Mesh(geo, mat));
+  } else if (P.mode === 'slices') {
+    const vs = `out vec3 vUvw; uniform vec3 uFix; uniform int uAxis; void main(){ vec3 p = position; vUvw = uAxis==0 ? vec3(uFix.x, uv.x, uv.y) : (uAxis==1 ? vec3(uv.x, uFix.y, uv.y) : vec3(uv.x, uv.y, uFix.z)); gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.0); }`;
+    const fs = `precision highp float; precision highp sampler3D; in vec3 vUvw; uniform sampler3D uData; uniform sampler2D uCm; out vec4 outColor; void main(){ float v = texture(uData, vUvw).r; outColor = texture(uCm, vec2(v,0.5)); }`;
+    const mk = (axis) => {
+      const uniforms = { uData: { value: tex }, uCm: { value: cm }, uFix: { value: new THREE.Vector3(0.5, 0.5, 0.5) }, uAxis: { value: axis } };
+      const m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms, vertexShader: vs, fragmentShader: fs, side: THREE.DoubleSide });
+      let g; if (axis === 0) { g = new THREE.PlaneGeometry(P.ny, P.nz); g.rotateY(Math.PI / 2); g.rotateX(Math.PI / 2); g.translate(cx, cy, cz); }
+      else if (axis === 1) { g = new THREE.PlaneGeometry(P.nx, P.nz); g.rotateX(Math.PI / 2); g.translate(cx, cy, cz); }
+      else { g = new THREE.PlaneGeometry(P.nx, P.ny); g.translate(cx, cy, cz); }
+      scene.add(new THREE.Mesh(g, m));
+    };
+    mk(0); mk(1); mk(2);
+  } else if (P.mode === 'pick') {
+    const g = new THREE.CylinderGeometry(1.2, 1.2, P.nz, 16); g.rotateX(Math.PI / 2);
+    const inst = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0x66ccbb }), 50);
+    const m4 = new THREE.Matrix4(); let s = 7;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let n = 0; n < 50; n++) { m4.makeTranslation(rnd() * P.nx, rnd() * P.ny, cz); inst.setMatrixAt(n, m4); }
+    inst.instanceMatrix.needsUpdate = true; scene.add(inst);
+    renderer.render(scene, camera); sync();
+    const rc = new THREE.Raycaster(); const ndc = new THREE.Vector2(); const tp = []; let hits = 0;
+    for (let n = 0; n < 200; n++) { ndc.set(rnd() * 2 - 1, rnd() * 2 - 1); const a = performance.now(); rc.setFromCamera(ndc, camera); const r = rc.intersectObject(inst, false); tp.push(performance.now() - a); if (r.length) hits++; }
+    const st = stats(tp); R.pickMeanMs = st.meanFrameMs; R.pickP95Ms = st.p95FrameMs; R.pickHits = hits; R.picks = 200;
+  }
+  renderer.render(scene, camera); sync(); R.uploadAndFirstFrameMs = +(performance.now() - t0).toFixed(1);
+  const times = [];
+  for (let f = 0; f < 2 + P.frames; f++) { ang += 6 * Math.PI / 180; place(); const a = performance.now(); renderer.render(scene, camera); sync(); if (f >= 2) times.push(performance.now() - a); }
+  Object.assign(R, stats(times)); R.heapUsedMB = heapMB();
+  R.drawCalls = renderer.info.render.calls; R.textures = renderer.info.memory.textures; R.estTextureMB = +((P.nx * P.ny * P.nz * 4) / 1048576).toFixed(1);
+} catch (e) { R.errors.push(String(e && e.message || e)); }
+window.__BENCH_RESULT__ = R;
+</script></body></html>

@@ -1,0 +1,34 @@
+{
+ "V0_expected_loss_m3eq": 509.7,
+ "EVPI_m3eq_per_week": 342.27,
+ "actions": {
+  "A1_test_W2_obs_R2_24h": {
+   "expected_loss_after_m3eq": 435.45,
+   "EVSI_m3eq_per_week": 74.25,
+   "mean_credible_subset_size": 10.13,
+   "predicted_test_drawdown_range_m": [
+    0.0,
+    0.166
+   ]
+  },
+  "A2_test_W1_obs_R1_24h": {
+   "expected_loss_after_m3eq": 509.7,
+   "EVSI_m3eq_per_week": 0.0,
+   "mean_credible_subset_size": 17.92,
+   "predicted_test_drawdown_range_m": [
+    0.0,
+    0.0236
+   ]
+  }
+ },
+ "settings": {
+  "rho_m3eq_per_m": 10000.0,
+  "sigma_m": 0.02,
+  "lr_keep": 0.05,
+  "n_noise": 200,
+  "test_rate_m3_per_day": 100.0,
+  "test_duration_days": 1.0,
+  "prior": "equal weights over 18 synthetic scenarios (assumption)",
+  "distinct_plans_solved": 47
+ }
+}

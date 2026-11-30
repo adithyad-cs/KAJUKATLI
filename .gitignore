@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.kuan-local/
+# Node / web
+node_modules/
+apps/web/dist/
+apps/web/dist-snapshot/
+apps/web/public-snapshot/
+apps/web/test-results/
+apps/web/playwright-report/
+# Secrets and local configuration — never commit
+.env
+.env.*
+!.env.example
+apps/web/.env.local
+!apps/web/.env.snapshot

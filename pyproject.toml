@@ -1,0 +1,54 @@
+[project]
+name = "kuan-workspace"
+version = "0.1.0"
+description = "KUAN monorepo workspace root (engine + API). Not published."
+requires-python = ">=3.13,<3.14"
+dependencies = ["kuan-api"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["engine", "services/api"]
+
+[tool.uv.sources]
+kuan-engine = { workspace = true }
+kuan-api = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "pytest==9.2.0",
+  "hypothesis==6.170.24",
+  "ruff==0.17.6",
+  "mypy==2.4.1",
+  "httpx==0.29.0",
+  "highspy==1.16.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["engine/tests", "services/api/tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["experiments", "apps", "node_modules", "docs"]  # docs hold illustrative snippets, not code
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003", "E501"]  # Greek letters are intentional; line length is managed by ruff format
+
+[tool.ruff.lint.isort]
+known-first-party = ["kuan_engine", "kuan_api"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_ignores = true
+packages = ["kuan_engine", "kuan_api"]
+mypy_path = ["engine", "services/api"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "highspy.*"]
+ignore_missing_imports = true

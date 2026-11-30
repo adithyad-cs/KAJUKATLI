@@ -1,0 +1,56 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>vtk bench</title>
+<style>html,body{margin:0;background:#000} #c{position:relative}</style>
+<script src="/pkgs/vtkumd/package/vtk.js"></script>
+</head><body><div id="c"></div>
+<script type="module">
+import { makeField, colormapRGBA, stats, heapMB, params } from '/web/field.js';
+const P = params(); const R = { engine: 'vtk.js', dims: `${P.nx}x${P.ny}x${P.nz}`, voxels: P.nx * P.ny * P.nz, mode: P.mode, canvas: `${P.w}x${P.h}`, errors: [] };
+try {
+  const V = window.vtk; const RC = V.Rendering.Core;
+  const tg0 = performance.now(); const data = makeField(P.nx, P.ny, P.nz); R.dataGenMs = +(performance.now() - tg0).toFixed(1);
+  const container = document.getElementById('c'); container.style.width = P.w + 'px'; container.style.height = P.h + 'px';
+  const renderWindow = RC.vtkRenderWindow.newInstance(); const renderer = RC.vtkRenderer.newInstance({ background: [0, 0, 0] }); renderWindow.addRenderer(renderer);
+  const glw = V.Rendering.OpenGL.vtkRenderWindow.newInstance(); glw.setContainer(container); glw.setSize(P.w, P.h); renderWindow.addView(glw);
+  const interactor = RC.vtkRenderWindowInteractor.newInstance(); interactor.setView(glw); interactor.initialize(); interactor.bindEvents(container);
+  const canvas = container.querySelector('canvas'); const gl = canvas.getContext('webgl2'); const px = new Uint8Array(4); const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  R.webgl2 = !!gl;
+  const t0 = performance.now();
+  const img = V.Common.DataModel.vtkImageData.newInstance(); img.setDimensions(P.nx, P.ny, P.nz); img.setSpacing(1, 1, 1); img.setOrigin(0, 0, 0);
+  img.getPointData().setScalars(V.Common.Core.vtkDataArray.newInstance({ name: 'field', numberOfComponents: 1, values: data }));
+  const ctf = RC.vtkColorTransferFunction.newInstance(); const cmap = colormapRGBA();
+  for (let n = 0; n <= 4; n++) { const i = Math.round(n * 255 / 4); ctf.addRGBPoint(n / 4, cmap[i * 4] / 255, cmap[i * 4 + 1] / 255, cmap[i * 4 + 2] / 255); }
+  if (P.mode === 'mip' || P.mode === 'composite' || P.mode === 'clip') {
+    const mapper = RC.vtkVolumeMapper.newInstance(); mapper.setInputData(img); mapper.setSampleDistance(1.0);
+    if (mapper.setAutoAdjustSampleDistances) mapper.setAutoAdjustSampleDistances(false);
+    if (P.mode === 'mip' || P.mode === 'clip') mapper.setBlendModeToMaximumIntensity();
+    if (P.mode === 'clip') mapper.addClippingPlane(V.Common.DataModel.vtkPlane.newInstance({ origin: [P.nx / 2, P.ny / 2, P.nz / 2], normal: [1, 0, 0] }));
+    const otf = V.Common.DataModel.vtkPiecewiseFunction.newInstance(); otf.addPoint(0, 0); otf.addPoint(0.25, 0.02); otf.addPoint(1, 0.6);
+    const vol = RC.vtkVolume.newInstance(); vol.setMapper(mapper); vol.getProperty().setRGBTransferFunction(0, ctf); vol.getProperty().setScalarOpacity(0, otf); vol.getProperty().setInterpolationTypeToLinear();
+    renderer.addVolume(vol);
+  } else if (P.mode === 'slices') {
+    const IM = RC.vtkImageMapper; const modes = [IM.SlicingMode.I, IM.SlicingMode.J, IM.SlicingMode.K]; const mids = [Math.floor(P.nx / 2), Math.floor(P.ny / 2), Math.floor(P.nz / 2)];
+    modes.forEach((m, a) => { const im = IM.newInstance(); im.setInputData(img); im.setSlicingMode(m); im.setSlice(mids[a]); const sl = RC.vtkImageSlice.newInstance(); sl.setMapper(im); sl.getProperty().setRGBTransferFunction(0, ctf); renderer.addActor(sl); });
+  } else if (P.mode === 'marching') {
+    const mc = V.Filters.General.vtkImageMarchingCubes.newInstance({ contourValue: 0.3, computeNormals: true, mergePoints: true });
+    mc.setInputData(img); const a = performance.now(); mc.update(); const out = mc.getOutputData(); R.isoExtractMs = +(performance.now() - a).toFixed(1);
+    R.isoTriangles = out.getPolys().getNumberOfCells(); R.isoPoints = out.getPoints().getNumberOfPoints();
+    const pm = RC.vtkMapper.newInstance(); pm.setInputData(out); pm.setScalarVisibility(false); const act = RC.vtkActor.newInstance(); act.setMapper(pm); act.getProperty().setColor(0.4, 0.8, 0.73); renderer.addActor(act);
+  } else if (P.mode === 'pick') {
+    const app = V.Filters.General.vtkAppendPolyData.newInstance(); let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let n = 0; n < 50; n++) { const cy = V.Filters.Sources.vtkCylinderSource.newInstance({ radius: 1.2, height: P.nz, resolution: 16, center: [rnd() * P.nx, rnd() * P.ny, P.nz / 2], direction: [0, 0, 1] }); if (n === 0) app.setInputConnection(cy.getOutputPort()); else app.addInputConnection(cy.getOutputPort()); }
+    const pm = RC.vtkMapper.newInstance(); pm.setInputConnection(app.getOutputPort()); const act = RC.vtkActor.newInstance(); act.setMapper(pm); renderer.addActor(act);
+    renderer.resetCamera(); renderWindow.render(); sync();
+    const picker = RC.vtkCellPicker.newInstance(); picker.setPickFromList(1); picker.initializePickList(); picker.addPickList(act);
+    const tp = []; let hits = 0;
+    for (let n = 0; n < 200; n++) { const x = rnd() * P.w, y = rnd() * P.h; const a = performance.now(); picker.pick([x, y, 0], renderer); tp.push(performance.now() - a); if (picker.getActors().length) hits++; }
+    const st = stats(tp); R.pickMeanMs = st.meanFrameMs; R.pickP95Ms = st.p95FrameMs; R.pickHits = hits; R.picks = 200;
+  }
+  const cam = renderer.getActiveCamera(); cam.setViewUp(0, 0, 1); cam.setFocalPoint(P.nx / 2, P.ny / 2, P.nz / 2); const rad = 1.6 * Math.max(P.nx, P.ny, P.nz); cam.setPosition(P.nx / 2 + rad, P.ny / 2, P.nz / 2 + 0.6 * rad); cam.setViewAngle(45); renderer.resetCameraClippingRange();
+  renderWindow.render(); sync(); R.uploadAndFirstFrameMs = +(performance.now() - t0).toFixed(1);
+  const times = [];
+  for (let f = 0; f < 2 + P.frames; f++) { cam.azimuth(6); renderer.resetCameraClippingRange(); const a = performance.now(); renderWindow.render(); sync(); if (f >= 2) times.push(performance.now() - a); }
+  Object.assign(R, stats(times)); R.heapUsedMB = heapMB(); R.estTextureMB = +((P.nx * P.ny * P.nz * 4) / 1048576).toFixed(1);
+} catch (e) { R.errors.push(String(e && e.stack || e).slice(0, 400)); }
+window.__BENCH_RESULT__ = R;
+</script></body></html>

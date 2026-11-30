@@ -1,0 +1,134 @@
+"""Export an offline snapshot of real engine runs for the demo fallback (docs/RENDER_DEPLOYMENT_RUNBOOK.md §11).
+
+Runs the KUAN API in-process against a temporary SQLite database, seeds the synthetic demo, computes the five plans,
+and stores the API responses (JSON) and field binaries under apps/web/public-snapshot/snapshot/. The web app built
+with `npm run build:snapshot` then serves them read-only (banner: "Offline snapshot — computed … UTC").
+
+Usage:  uv run python scripts/export_snapshot.py
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+import json
+import shutil
+import sys
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit
+
+from fastapi.testclient import TestClient
+
+from kuan_api.main import create_app
+from kuan_api.settings import Settings
+from kuan_engine import ENGINE_VERSION
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "apps" / "web"
+OUT = WEB / "public-snapshot"
+SNAP = OUT / "snapshot"
+FORMULATIONS = ["det", "scn", "box", "bud", "fair"]
+
+
+def key_for(method: str, path: str) -> str:
+    parts = urlsplit(path)
+    params = sorted(parse_qsl(parts.query), key=lambda kv: kv[0])
+    q = ("?" + "&".join(f"{k}={v}" for k, v in params)) if params else ""
+    return f"{method.upper()} {parts.path}{q}"
+
+
+def main() -> int:
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    shutil.copytree(WEB / "public", OUT)
+    (SNAP / "r").mkdir(parents=True)
+    (SNAP / "f").mkdir(parents=True)
+    index: dict[str, dict[str, str] | dict[str, object]] = {"entries": {}, "runs": {}, "sweeps": {}, "binary": {}}
+    entries, binary = index["entries"], index["binary"]
+    assert isinstance(entries, dict) and isinstance(binary, dict)
+
+    def save(obj: object) -> str:
+        raw = json.dumps(obj, separators=(",", ":")).encode()
+        name = f"r/{hashlib.sha256(raw).hexdigest()[:20]}.json"
+        (SNAP / name).write_bytes(raw)
+        return name
+
+    with tempfile.TemporaryDirectory() as tmp:
+        app = create_app(
+            Settings(
+                database_url=f"sqlite:///{tmp}/snapshot.sqlite3", demo_run_rate_per_minute=10_000, log_level="warning"
+            )
+        )
+        with TestClient(app) as c:
+
+            def get(path: str) -> dict:  # type: ignore[type-arg]
+                r = c.get(path)
+                r.raise_for_status()
+                body = r.json()
+                entries[key_for("GET", path)] = save(body)
+                return body  # type: ignore[no-any-return]
+
+            demo = c.post("/api/v1/clusters/demo").json()
+            entries[key_for("POST", "/api/v1/clusters/demo")] = save(demo)
+            get("/api/v1/clusters/clu_demo_synthetic")
+            get("/api/v1/clusters/clu_demo_synthetic/planning-scenarios")
+            get("/api/v1/planning-scenarios/psc_demo_week")
+            runs: dict[str, str] = {}
+            for f in FORMULATIONS:
+                r = c.post(
+                    "/api/v1/optimization-runs", json={"planning_scenario_id": "psc_demo_week", "formulation": f}
+                )
+                r.raise_for_status()
+                body = r.json()
+                runs[f] = body["run_id"]
+                index["runs"][f] = save(body)  # type: ignore[index]
+                get(f"/api/v1/optimization-runs/{body['run_id']}")
+            get("/api/v1/clusters/clu_demo_synthetic/optimization-runs")
+            for n in range(2, len(FORMULATIONS) + 1):
+                for combo in itertools.combinations(FORMULATIONS, n):
+                    get(f"/api/v1/comparisons?run_ids={','.join(runs[x] for x in combo)}")
+            for kind, values in (
+                ("fairness_frontier", [1.0, 0.9, 0.8, 0.7, "tau_star"]),
+                ("kappa", [0, 0.25, 0.5, 0.75, 1, 1.25]),
+            ):
+                r = c.post(f"/api/v1/optimization-runs/{runs['scn']}/sweeps", json={"kind": kind, "values": values})
+                r.raise_for_status()
+                index["sweeps"][f"{runs['scn']}|{kind}"] = save(r.json())  # type: ignore[index]
+            scn_run = c.get(f"/api/v1/optimization-runs/{runs['scn']}").json()
+            scenario_ids = [None] + [o["scenario_id"] for e in scn_run["evaluations"] for o in e["outcomes"]]
+            pairs = [("scn", "det"), ("det", None), ("scn", None), ("det", "scn")]
+            field_ids: set[str] = set()
+            for a, b in pairs:
+                for sid in scenario_ids:
+                    q = []
+                    if b:
+                        q.append(f"compare_run_id={runs[b]}")
+                    if sid:
+                        q.append(f"scenario_id={sid}")
+                    scene = get(
+                        f"/api/v1/clusters/clu_demo_synthetic/scenes/{runs[a]}" + (f"?{'&'.join(q)}" if q else "")
+                    )
+                    field_ids |= {lyr["field_id"] for lyr in scene["layers"] if lyr.get("field_id")}
+            for fid in sorted(field_ids):
+                get(f"/api/v1/fields/{fid}")
+                data = c.get(f"/api/v1/fields/{fid}/data").content
+                (SNAP / "f" / f"{fid}.bin").write_bytes(data)
+                binary[f"/api/v1/fields/{fid}/data"] = f"f/{fid}.bin"
+
+    index["meta"] = {
+        "computed_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "engine_version": ENGINE_VERSION,
+        "note": "Offline snapshot of real KUAN engine runs on the synthetic demo cluster. Read-only.",
+    }
+    (SNAP / "index.json").write_text(json.dumps(index, indent=1))
+    size = sum(p.stat().st_size for p in SNAP.rglob("*") if p.is_file())
+    print(
+        f"snapshot written to {SNAP.relative_to(ROOT)}: {len(entries)} responses, {len(binary)} fields, {size / 1e6:.1f} MB"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
