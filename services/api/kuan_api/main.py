@@ -204,6 +204,10 @@ class FieldIn(BaseModel):
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     _configure_logging(settings.log_level)
+    log.info(
+        "cors",
+        extra={"fields": {"allowed_origins": settings.cors_origins, "ignored_entries": settings.cors_ignored_entries}},
+    )
     db = Database(settings.resolved_database_url)
     service = KuanService(db)
     buckets: dict[str, deque[float]] = defaultdict(deque)

@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { DataClassBadge } from "../../components/ui";
-import { api, DATA_MODE, DEMO_PLANNING_ID } from "../../lib/api";
+import { api, DEMO_PLANNING_ID, useDataMode } from "../../lib/api";
 import { pct } from "../../lib/format";
 import type { Run } from "../../lib/types";
 
 export function ProductTruth() {
+  const mode = useDataMode();
   const ref = useRef<HTMLDivElement>(null);
   const [runs, setRuns] = useState<[Run, Run] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +32,7 @@ export function ProductTruth() {
   return (
     <div ref={ref} className="rounded-md border border-hair bg-surface-1 p-6">
       <div className="flex items-center justify-between gap-3">
-        <p className="label-mono text-muted">FIG. 04 — {DATA_MODE === "snapshot" ? "PRECOMPUTED ENGINE OUTPUT (OFFLINE SNAPSHOT)" : "LIVE ENGINE OUTPUT"}, SYNTHETIC FIVE-WELL CLUSTER</p>
+        <p className="label-mono text-muted">FIG. 04 — {mode === "snapshot" ? "PRECOMPUTED ENGINE OUTPUT (OFFLINE SNAPSHOT)" : "LIVE ENGINE OUTPUT"}, SYNTHETIC FIVE-WELL CLUSTER</p>
         <DataClassBadge cls="synthetic" />
       </div>
       {error ? <p className="mt-4 text-sm text-muted">The preview needs the KUAN service ({error}).</p> : null}
@@ -52,7 +53,7 @@ export function ProductTruth() {
         </div>
       ) : null}
       <p className="mt-5 text-xs text-muted">
-        Computed by the KUAN engine (HiGHS) {DATA_MODE === "snapshot" ? "when the offline snapshot was exported" : "on the live service"}, run IDs {runs ? runs.map((r) => r.run_id.slice(-6)).join(" · ") : "…"}. Synthetic software-test values.{" "}
+        Computed by the KUAN engine (HiGHS) {mode === "snapshot" ? "when the offline snapshot was exported" : "on the live service"}, run IDs {runs ? runs.map((r) => r.run_id.slice(-6)).join(" · ") : "…"}. Synthetic software-test values.{" "}
         <Link to="/app/compare" className="text-accent underline">
           Inspect the comparison
         </Link>

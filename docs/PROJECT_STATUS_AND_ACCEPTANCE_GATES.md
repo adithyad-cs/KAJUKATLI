@@ -122,6 +122,8 @@ Defined in [SECURITY_PRIVACY_AND_GOVERNANCE.md](SECURITY_PRIVACY_AND_GOVERNANCE.
 | 2026-12-01 | Packer tests are not offered as VOI candidates: no observation model is specified for them, and inventing one would break the no-fabrication rule | M2 implementation | §10.4; [PHASE3_VOI_AND_DECISION_INTELLIGENCE.md](PHASE3_VOI_AND_DECISION_INTELLIGENCE.md) §4 |
 | 2026-12-01 | Q-G02 audit: D2 and its organisation framing named only as boundary notes in the provenance and governance registers and `CLAUDE.md`; documentation then committed locally | Team leader (instruction) | [EVIDENCE_AND_SOURCE_REGISTER.md](EVIDENCE_AND_SOURCE_REGISTER.md) §2.4 |
 | 2026-12-01 | Local consolidation: `feat/m2-polyhedral-and-hydrogeology` merged into a new local `main`; baseline tag moved; offline bundle exported; **push only after the team leader's explicit "PUSH"** | Team leader | §10.1 |
+| 2026-12-01 | `main` pushed to `origin` after the team leader's "PUSH" (the tag push was refused by this session's proxy) | Team leader | §10.1 |
+| 2026-12-01 | **Static web hosting on Vercel** (`https://kajukatli-three.vercel.app`) at the team leader's direction, with the API on Render. This departs from ADR-002 (Render as the only deployed runtime) and needs an ADR and a `CLAUDE.md` update once approved. The client gains an `auto` data mode (live when an API is configured and reachable, otherwise the offline snapshot), the snapshot data become tracked in `apps/web/public/snapshot/`, `apps/web/vercel.json` adds the SPA rewrite, and the API accepts `CORS_ALLOWED_ORIGINS` (aliases `KUAN_CORS_ORIGINS`, `CORS_ORIGINS`) as a comma-separated list or a JSON array | Team leader | §10.8 |
 
 New entries record date, decision, decision-maker, alternatives considered (if any) and links. Approvals for AP-gates are recorded **before** the action.
 
@@ -297,7 +299,7 @@ M1 also delivers items that [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.m
 * Web vitals were measured on localhost without throttling.
 * `HEAD` requests to the API return `405`; only `GET` is supported.
 * The pytest run shows a Starlette deprecation warning for `httpx` in the TestClient; review the replacement before upgrading Starlette or FastAPI.
-* The offline snapshot is 16.7 MB. It is regenerated with `scripts/snapshot.sh` and is not in Git (`.gitignore`).
+* The offline snapshot (17.2 MB on 2026-12-01) is regenerated with `uv run python scripts/export_snapshot.py`. Since 2026-12-01 it is tracked in `apps/web/public/snapshot/` so that static deployments ship it (§10.8).
 
 ### 9.7 Documentation changed during M1 (review before publication)
 
@@ -411,6 +413,16 @@ Done on 2026-12-01 before the first documentation commit; the method and counts 
 ### 10.7 Documentation changed on 2026-12-01
 
 The Q-G02 audit touched 30 documents (register §2.4). Content updates: this document (§1–§6, §9.3, §10); [MATHEMATICAL_OPTIMIZATION_MODEL.md](MATHEMATICAL_OPTIMIZATION_MODEL.md) (P-POLY as implemented); [HYDROGEOLOGY_MODEL.md](HYDROGEOLOGY_MODEL.md) and [API_SPECIFICATION.md](API_SPECIFICATION.md) (boreholes, CRS and datum rules, the gate, new endpoints); [PHASE3_VOI_AND_DECISION_INTELLIGENCE.md](PHASE3_VOI_AND_DECISION_INTELLIGENCE.md) (implementation record); [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) (ADR-025, ADR-026); [DATABASE_AND_STORAGE_DESIGN.md](DATABASE_AND_STORAGE_DESIGN.md), [DATA_DICTIONARY_AND_PROVENANCE.md](DATA_DICTIONARY_AND_PROVENANCE.md), [VALIDATION_AND_TEST_STRATEGY.md](VALIDATION_AND_TEST_STRATEGY.md), [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md), [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md), [APPLICATION_UX_SPECIFICATION.md](APPLICATION_UX_SPECIFICATION.md), [BENCHMARKS_AND_EXPERIMENTS.md](BENCHMARKS_AND_EXPERIMENTS.md), [ASSUMPTIONS_AND_OPEN_QUESTIONS.md](ASSUMPTIONS_AND_OPEN_QUESTIONS.md), [HACKATHON_DEMO_AND_PRESENTATION.md](HACKATHON_DEMO_AND_PRESENTATION.md), `README.md` and `CLAUDE.md` (status and commands).
+
+### 10.8 Static deployment and data-mode fallback (2026-12-01)
+
+| Item | Behaviour |
+|---|---|
+| Data mode (`apps/web/src/lib/api.ts`) | `VITE_DATA_MODE` = `auto` (default), `live` or `snapshot`. In `auto`, a production build without `VITE_API_BASE_URL` uses the offline snapshot and never calls `/api`; with a base URL, a health probe (10 s) decides once per page load, and a later network or CORS failure, or a host that answers without API data (404/5xx/HTML), switches the session to the snapshot. Real API answers (problem+json) are never masked. Live run IDs are forgotten when the session switches |
+| Snapshot data | `scripts/export_snapshot.py` writes to `apps/web/public/snapshot/` (tracked; 253 responses, 91 fields); every build ships it |
+| SPA routing | `apps/web/vercel.json` rewrites every path except `/api/`, `/snapshot/` and `/assets/` to `/index.html`, so deep links work on refresh and a missing API or snapshot file is a real 404 |
+| CORS | `CORS_ALLOWED_ORIGINS` (aliases `KUAN_CORS_ORIGINS`, `CORS_ORIGINS`), comma-separated or a JSON array; origins normalised, `*` and invalid entries ignored and logged |
+| Verification | 11 settings tests and 4 client tests; full `pytest` 220 passed (PostgreSQL included); Vitest 44; Playwright 33/33 on the dev stack; the 4 M2 journeys on a Vercel-style static build without an API; a local static server applying `vercel.json`: no `/api` request and no failed response without an API, snapshot fallback with an unreachable API, live mode through CORS with the JSON-array value. The real Vercel site could not be reached from this session (network policy) |
 
 ## Related documents
 

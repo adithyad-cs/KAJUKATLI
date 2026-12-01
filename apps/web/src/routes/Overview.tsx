@@ -3,12 +3,13 @@ import { useNavigate } from "react-router";
 
 import { ClusterMap } from "../components/ClusterMap";
 import { Button, Callout, DataClassBadge, ErrorState, Metric, Panel, Skeleton, StatusChip, Td, Th } from "../components/ui";
-import { DATA_MODE } from "../lib/api";
+import { useDataMode } from "../lib/api";
 import { fmt, m3w, metres, pct } from "../lib/format";
 import { useCluster, usePlanning, useRun, useRunPlan } from "../lib/queries";
 import { useActiveRuns, useWorkspace } from "../lib/store";
 
 export default function Overview() {
+  const mode = useDataMode();
   const cluster = useCluster();
   const psId = useWorkspace((s) => s.planningScenarioId);
   const planning = usePlanning(psId);
@@ -66,7 +67,7 @@ export default function Overview() {
       <Panel title="Latest plans for this planning scenario" figure="TAB. 01">
         {!det.data && !scn.data ? (
           <p className="text-sm text-muted">
-            No plans yet. Run the deterministic and scenario-robust plans to compare them{DATA_MODE === "snapshot" ? " (precomputed in snapshot mode)" : ""}.
+            No plans yet. Run the deterministic and scenario-robust plans to compare them{mode === "snapshot" ? " (precomputed in snapshot mode)" : ""}.
           </p>
         ) : (
           <table className="w-full border-collapse text-sm">

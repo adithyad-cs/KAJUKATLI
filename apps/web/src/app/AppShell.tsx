@@ -1,9 +1,10 @@
 // Global application shell (docs/APPLICATION_UX_SPECIFICATION.md §1): navigation rail, top bar, synthetic banner.
 // Phase gating (status doc §4): only implemented routes appear in the navigation.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 
-import { DATA_MODE, request, snapshotMeta } from "../lib/api";
+import { request, resolveDataMode, snapshotFallbackReason, snapshotMeta, subscribeDataMode, useDataMode } from "../lib/api";
 import { useCluster } from "../lib/queries";
 import { useWorkspace } from "../lib/store";
 
@@ -21,17 +22,20 @@ const NAV = [
 ];
 
 function ServiceStatus() {
+  const mode = useDataMode();
+  const resolved = useQuery({ queryKey: ["data-mode"], queryFn: resolveDataMode, staleTime: Infinity });
   const health = useQuery({
     queryKey: ["health"],
     queryFn: () => request<{ status: string; database: string }>("GET", "/api/v1/health/ready"),
-    enabled: DATA_MODE === "live",
+    enabled: resolved.data === "live" && mode === "live",
     refetchInterval: 30_000,
     retry: 0,
   });
-  const snap = useQuery({ queryKey: ["snapshot-meta"], queryFn: snapshotMeta, enabled: DATA_MODE === "snapshot" });
-  if (DATA_MODE === "snapshot") {
+  const snap = useQuery({ queryKey: ["snapshot-meta", mode], queryFn: snapshotMeta, enabled: mode === "snapshot" });
+  if (mode === "snapshot") {
+    const reason = snapshotFallbackReason();
     return (
-      <span className="label-mono text-warning" title={snap.data?.note}>
+      <span className="label-mono text-warning" title={[snap.data?.note, reason ? `Fallback: ${reason}. Reload to retry the live service.` : null].filter(Boolean).join(" ")}>
         Offline snapshot — computed {snap.data?.computed_at?.slice(0, 16).replace("T", " ") ?? "…"} UTC
       </span>
     );
@@ -42,8 +46,18 @@ function ServiceStatus() {
 
 export function AppShell() {
   const cluster = useCluster();
-  const { theme, toggleTheme } = useWorkspace();
+  const { theme, toggleTheme, forgetRuns } = useWorkspace();
   const location = useLocation();
+  const qc = useQueryClient();
+  // If the session falls back to the offline snapshot, live run IDs are meaningless there: forget them and refetch.
+  useEffect(
+    () =>
+      subscribeDataMode(() => {
+        forgetRuns();
+        void qc.resetQueries();
+      }),
+    [forgetRuns, qc],
+  );
   return (
     <div className="flex min-h-full flex-col bg-app">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-surface-1 focus:p-2">

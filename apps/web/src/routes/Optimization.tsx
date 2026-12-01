@@ -7,7 +7,7 @@ import { useNavigate } from "react-router";
 import { PlotFigure } from "../components/PlotFigure";
 import { PolyVerification } from "../features/optimization/PolyVerification";
 import { Button, Callout, ErrorState, Metric, Panel, Skeleton, StatusChip, Td, Th } from "../components/ui";
-import { api, DATA_MODE } from "../lib/api";
+import { api, useDataMode } from "../lib/api";
 import { EVAL_LABEL, fmt, LIMITED_BY, m3w, metres, pct } from "../lib/format";
 import { usePlanning, useRun, useRunPlan } from "../lib/queries";
 import { useActiveRuns, useWorkspace } from "../lib/store";
@@ -102,6 +102,7 @@ function Sensitivity({ run }: { run: Run }) {
 }
 
 function RunResult({ run }: { run: Run }) {
+  const mode = useDataMode();
   const ev = run.evaluations.find((e) => e.role === "optimization");
   const stress = run.evaluations.find((e) => e.role === "stress");
   if (!run.metrics) {
@@ -241,7 +242,7 @@ function RunResult({ run }: { run: Run }) {
           ))}
         </ul>
         <div className="mt-4 flex flex-wrap gap-3 text-sm">
-          {DATA_MODE === "live" ? (
+          {mode === "live" ? (
             <a className="text-accent underline" href={api.reportUrl(run.run_id)} target="_blank" rel="noreferrer">
               Open printable report
             </a>

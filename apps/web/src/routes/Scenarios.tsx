@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 
 import { Button, Callout, DataClassBadge, ErrorState, Panel, Skeleton, StatusChip, Td, Th } from "../components/ui";
-import { DATA_MODE } from "../lib/api";
+import { useDataMode } from "../lib/api";
 import { fmt } from "../lib/format";
 import { useCluster, useCreatePlanning, usePlanning, usePlanningScenarios } from "../lib/queries";
 import { useWorkspace } from "../lib/store";
@@ -30,6 +30,7 @@ function NumberField({ label, unit, value, onChange, step = "any" }: { label: st
 }
 
 export default function Scenarios() {
+  const mode = useDataMode();
   const cluster = useCluster();
   const list = usePlanningScenarios(!!cluster.data);
   const { planningScenarioId, setPlanningScenario } = useWorkspace();
@@ -218,7 +219,7 @@ export default function Scenarios() {
       </Panel>
 
       <Panel title="Create a what-if variant" figure="FORM 01">
-        {DATA_MODE === "snapshot" ? (
+        {mode === "snapshot" ? (
           <Callout tone="warning">Creating variants needs the live KUAN service; the offline snapshot is read-only.</Callout>
         ) : (
           <form

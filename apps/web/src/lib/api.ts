@@ -1,7 +1,14 @@
-// API client. Two data modes (VITE_DATA_MODE):
-//  * live: the KUAN API (same origin via the Vite proxy, or VITE_API_BASE_URL);
-//  * snapshot: precomputed responses of the real engine, exported by scripts/export_snapshot.py (demo fallback).
+// API client with three data modes (VITE_DATA_MODE):
+//  * live: the KUAN API only (same origin via the Vite proxy, or VITE_API_BASE_URL); errors are shown as errors;
+//  * snapshot: precomputed responses of the real engine, exported by scripts/export_snapshot.py into public/snapshot/;
+//  * auto (default): live when an API is configured and reachable, otherwise the offline snapshot.
+//    - a production build without VITE_API_BASE_URL never calls /api: it uses the snapshot directly;
+//    - otherwise a short health probe decides on first use, and a later network/CORS failure (or a host that has no
+//      API, e.g. a static site answering 404 or HTML) switches the session to the snapshot. Real API answers
+//      (problem+json errors such as 422 or 429) are never masked by the fallback.
 // No result is ever computed or invented in the browser.
+import { useSyncExternalStore } from "react";
+
 import type {
   BoreholeOut,
   Cluster,
@@ -17,10 +24,62 @@ import type {
   VoiResult,
 } from "./types";
 
-export const DATA_MODE: "live" | "snapshot" = import.meta.env.VITE_DATA_MODE === "snapshot" ? "snapshot" : "live";
-const BASE: string = import.meta.env.VITE_API_BASE_URL ?? "";
+export type DataMode = "live" | "snapshot";
+type ModeSetting = DataMode | "auto";
+
+/** API origin from VITE_API_BASE_URL: trailing slashes and a mistaken /api or /api/v1 suffix are removed. */
+export function normaliseBase(raw: string | undefined): string {
+  let base = (raw ?? "").trim();
+  if (!base || base === "/") return "";
+  base = base.replace(/\/+$/, "");
+  base = base.replace(/\/api(\/v1)?$/, "");
+  return base;
+}
+
+/** True when a response cannot come from the KUAN API (a static host answering 404/5xx or an HTML page). */
+export function isMissingApi(status: number, contentType: string): boolean {
+  const json = contentType.includes("json");
+  if (json) return false; // the API answered (including problem+json errors)
+  return status === 404 || status === 405 || status >= 500 || (status >= 200 && status < 300);
+}
+
+const MODE_SETTING: ModeSetting =
+  import.meta.env.VITE_DATA_MODE === "snapshot" ? "snapshot" : import.meta.env.VITE_DATA_MODE === "live" ? "live" : "auto";
+const BASE: string = normaliseBase(import.meta.env.VITE_API_BASE_URL);
+const PROBE_TIMEOUT_MS = 10_000;
 export const DEMO_CLUSTER_ID = "clu_demo_synthetic";
 export const DEMO_PLANNING_ID = "psc_demo_week";
+
+let currentMode: DataMode = MODE_SETTING === "snapshot" ? "snapshot" : "live";
+let fallbackReason: string | null = null;
+const listeners = new Set<() => void>();
+
+/** The data mode in use right now (it can change once, from live to snapshot, in auto mode). */
+export function dataMode(): DataMode {
+  return currentMode;
+}
+
+/** Why the session fell back to the offline snapshot (null when it did not). */
+export function snapshotFallbackReason(): string | null {
+  return fallbackReason;
+}
+
+export function subscribeDataMode(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** React hook: re-renders when the session switches to the offline snapshot. */
+export function useDataMode(): DataMode {
+  return useSyncExternalStore(subscribeDataMode, dataMode, dataMode);
+}
+
+function switchToSnapshot(reason: string) {
+  if (currentMode === "snapshot") return;
+  currentMode = "snapshot";
+  fallbackReason = reason;
+  for (const l of listeners) l();
+}
 
 export class ApiError extends Error {
   constructor(
@@ -49,14 +108,60 @@ interface SnapshotIndex {
 let snapshotIndex: Promise<SnapshotIndex> | null = null;
 function loadIndex(): Promise<SnapshotIndex> {
   snapshotIndex ??= fetch("/snapshot/index.json").then((r) => {
-    if (!r.ok) throw new Error("Snapshot index missing: run scripts/export_snapshot.py before building snapshot mode");
+    const ct = r.headers.get("content-type") ?? "";
+    if (!r.ok || !ct.includes("json")) {
+      snapshotIndex = null;
+      throw new Error("Snapshot index missing: run scripts/export_snapshot.py before building");
+    }
     return r.json() as Promise<SnapshotIndex>;
   });
   return snapshotIndex;
 }
 
+async function snapshotAvailable(): Promise<boolean> {
+  try {
+    await loadIndex();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function liveApiReachable(): Promise<boolean> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const r = await fetch(`${BASE}/api/v1/health/live`, { headers: { Accept: "application/json" }, signal: ctrl.signal });
+    return r.ok && (r.headers.get("content-type") ?? "").includes("json");
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let resolving: Promise<DataMode> | null = null;
+/** Settles the data mode once per page load (auto mode only). */
+function resolveMode(): Promise<DataMode> {
+  if (MODE_SETTING !== "auto") return Promise.resolve(currentMode);
+  resolving ??= (async () => {
+    if (import.meta.env.PROD && !BASE) {
+      if (await snapshotAvailable()) switchToSnapshot("no live API is configured for this deployment");
+      return currentMode;
+    }
+    if (!(await liveApiReachable()) && (await snapshotAvailable())) switchToSnapshot("the live KUAN service is unreachable");
+    return currentMode;
+  })();
+  return resolving;
+}
+
+/** Settles (once per page load) and returns the data mode; components use it before choosing live-only queries. */
+export function resolveDataMode(): Promise<DataMode> {
+  return resolveMode();
+}
+
 export async function snapshotMeta(): Promise<SnapshotIndex["meta"] | null> {
-  if (DATA_MODE !== "snapshot") return null;
+  if ((await resolveMode()) !== "snapshot") return null;
   return (await loadIndex()).meta;
 }
 
@@ -94,13 +199,27 @@ async function snapshotRequest<T>(method: string, path: string, body?: unknown):
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
-  if (DATA_MODE === "snapshot") return snapshotRequest<T>(method, path, body);
-  const r = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  if ((await resolveMode()) === "snapshot") return snapshotRequest<T>(method, path, body);
+  let r: Response;
+  try {
+    r = await fetch(`${BASE}${path}`, {
+      method,
+      headers: { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    // Network failure or a CORS rejection: fall back to the snapshot when auto mode allows it.
+    if (MODE_SETTING === "auto" && (await snapshotAvailable())) {
+      switchToSnapshot("the live KUAN service became unreachable");
+      return snapshotRequest<T>(method, path, body);
+    }
+    throw err;
+  }
   const ct = r.headers.get("content-type") ?? "";
+  if (MODE_SETTING === "auto" && isMissingApi(r.status, ct) && (await snapshotAvailable())) {
+    switchToSnapshot(`the live KUAN service answered HTTP ${r.status} without data`);
+    return snapshotRequest<T>(method, path, body);
+  }
   if (!r.ok) {
     if (ct.includes("json")) throw new ApiError((await r.json()) as Problem, r.status);
     throw new ApiError({ type: "about:blank", title: r.statusText, status: r.status, detail: `HTTP ${r.status}` }, r.status);
@@ -109,7 +228,7 @@ export async function request<T>(method: string, path: string, body?: unknown, h
 }
 
 export async function fetchBinary(path: string): Promise<ArrayBuffer> {
-  if (DATA_MODE === "snapshot") {
+  if ((await resolveMode()) === "snapshot") {
     const idx = await loadIndex();
     const file = idx.binary[path];
     if (!file) throw new Error(`Field data not in the snapshot: ${path}`);

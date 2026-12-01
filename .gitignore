@@ -11,7 +11,6 @@ __pycache__/
 node_modules/
 apps/web/dist/
 apps/web/dist-snapshot/
-apps/web/public-snapshot/
 apps/web/test-results/
 apps/web/playwright-report/
 # Secrets and local configuration — never commit

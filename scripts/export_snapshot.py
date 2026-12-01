@@ -1,8 +1,9 @@
 """Export an offline snapshot of real engine runs for the demo fallback (docs/RENDER_DEPLOYMENT_RUNBOOK.md §11).
 
-Runs the KUAN API in-process against a temporary SQLite database, seeds the synthetic demo, computes the five plans,
-and stores the API responses (JSON) and field binaries under apps/web/public-snapshot/snapshot/. The web app built
-with `npm run build:snapshot` then serves them read-only (banner: "Offline snapshot — computed … UTC").
+Runs the KUAN API in-process against a temporary SQLite database, seeds the synthetic demo, computes the plans, and
+stores the API responses (JSON) and field binaries under apps/web/public/snapshot/ (tracked, so every build and every
+static deployment ships them). The web app uses them read-only when no live API is configured or reachable (auto
+mode), or always when built with `npm run build:snapshot` (banner: "Offline snapshot — computed … UTC").
 
 Usage:  uv run python scripts/export_snapshot.py
 """
@@ -27,8 +28,7 @@ from kuan_engine import ENGINE_VERSION
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "apps" / "web"
-OUT = WEB / "public-snapshot"
-SNAP = OUT / "snapshot"
+SNAP = WEB / "public" / "snapshot"
 FORMULATIONS = ["det", "scn", "box", "bud", "poly", "fair"]
 
 
@@ -40,9 +40,8 @@ def key_for(method: str, path: str) -> str:
 
 
 def main() -> int:
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    shutil.copytree(WEB / "public", OUT)
+    if SNAP.exists():
+        shutil.rmtree(SNAP)
     (SNAP / "r").mkdir(parents=True)
     (SNAP / "f").mkdir(parents=True)
     index: dict[str, dict[str, str] | dict[str, object]] = {

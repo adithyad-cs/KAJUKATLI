@@ -2,10 +2,10 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// Snapshot mode (`vite build --mode snapshot`) serves precomputed engine outputs from public-snapshot/ (demo fallback).
-export default defineConfig(({ mode }) => ({
+// Every build ships the offline snapshot (public/snapshot/, exported by scripts/export_snapshot.py); `--mode snapshot`
+// forces snapshot mode, otherwise the client chooses live or snapshot at run time (src/lib/api.ts).
+export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
-  publicDir: mode === "snapshot" ? "public-snapshot" : "public",
   server: {
     port: 5173,
     strictPort: true,
