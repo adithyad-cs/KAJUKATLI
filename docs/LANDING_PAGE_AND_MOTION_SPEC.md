@@ -200,6 +200,14 @@ Deep links: if the landing was reached with `?next=/app/aquifer` (or similar `/a
 
 **Measured** (software rendering only; see [BENCHMARKS_AND_EXPERIMENTS.md](BENCHMARKS_AND_EXPERIMENTS.md) §8): AT-LP-01 (p95 ≤ 33 ms at Balanced on the reference laptop) is **not verified**: no GPU was available.
 
+**Acceptance fixes (2026-12-01)**, no change to the landing's design:
+
+* The hero scene has its own error boundary. If the 3D chunk or WebGL start-up fails, the scene falls back to the static cutaway (`data-fallback="failed"`); the headline, copy and ENTER KUAN stay outside the boundary and keep working.
+* ENTER KUAN stays a native link. Space now activates it like Enter (no page scroll) through a synthetic click, so every input runs the same flow: prefetch, dive, WebGL release, navigation.
+* Each `/app/*` screen loads through a retryable import with its own error boundary. A failed chunk shows a KUAN-styled message with **Retry**; Retry re-imports the failed module with an `attempt` parameter, because browsers cache a failed `import()`, so it recovers without a page reload. Errors outside a screen reach a router-level KUAN error page.
+* `og:image` points to a local, self-contained `public/og-poster.svg` (1200 × 630, no remote fonts or images). Some social platforms do not render SVG previews; a PNG rendition would be needed for those.
+* Tests: `e2e/resilience.spec.ts`, `src/app/retryableImport.test.ts`, `src/app/RouteBoundary.test.tsx`.
+
 ## Related documents
 
 [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) · [UI_UX_REFERENCE_RESEARCH.md](UI_UX_REFERENCE_RESEARCH.md) · [APPLICATION_UX_SPECIFICATION.md](APPLICATION_UX_SPECIFICATION.md) · [3D_SIMULATION_RESEARCH.md](3D_SIMULATION_RESEARCH.md) · [BENCHMARKS_AND_EXPERIMENTS.md](BENCHMARKS_AND_EXPERIMENTS.md) · [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md)

@@ -2,24 +2,21 @@ import "./styles/tokens.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
-import { lazy, StrictMode, Suspense, type ReactNode } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Link, redirect, RouterProvider } from "react-router";
 
 import { AppShell } from "./app/AppShell";
-import { Skeleton } from "./components/ui";
+import { lazyScreen, RouteErrorPage } from "./app/RouteBoundary";
 import Landing from "./routes/Landing";
+import { loadAquifer, loadCompare, loadOptimization, loadOverview, loadScenarios } from "./routes/loaders";
 
-// Route-level code splitting: the VTK.js workspace and charts load only when needed (ADR-004, B-3D-07).
-const Overview = lazy(() => import("./routes/Overview"));
-const Scenarios = lazy(() => import("./routes/Scenarios"));
-const Optimization = lazy(() => import("./routes/Optimization"));
-const Compare = lazy(() => import("./routes/Compare"));
-const Aquifer = lazy(() => import("./routes/Aquifer"));
-
-function Lazy({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<Skeleton className="h-64" />}>{children}</Suspense>;
-}
+// Each screen has its own error boundary with a Retry that re-requests a failed chunk (app/RouteBoundary.tsx).
+const Overview = lazyScreen(loadOverview);
+const Scenarios = lazyScreen(loadScenarios);
+const Optimization = lazyScreen(loadOptimization);
+const Compare = lazyScreen(loadCompare);
+const Aquifer = lazyScreen(loadAquifer);
 
 function NotFound() {
   return (
@@ -34,17 +31,18 @@ function NotFound() {
 }
 
 const router = createBrowserRouter([
-  { path: "/", element: <Landing /> },
+  { path: "/", element: <Landing />, errorElement: <RouteErrorPage /> },
   {
     path: "/app",
     element: <AppShell />,
+    errorElement: <RouteErrorPage />,
     children: [
       { index: true, loader: () => redirect("/app/overview") },
-      { path: "overview", element: <Lazy><Overview /></Lazy> },
-      { path: "scenarios", element: <Lazy><Scenarios /></Lazy> },
-      { path: "optimization", element: <Lazy><Optimization /></Lazy> },
-      { path: "compare", element: <Lazy><Compare /></Lazy> },
-      { path: "aquifer", element: <Lazy><Aquifer /></Lazy> },
+      { path: "overview", element: <Overview /> },
+      { path: "scenarios", element: <Scenarios /> },
+      { path: "optimization", element: <Optimization /> },
+      { path: "compare", element: <Compare /> },
+      { path: "aquifer", element: <Aquifer /> },
       { path: "*", element: <NotFound /> },
     ],
   },

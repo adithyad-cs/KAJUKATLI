@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="t d">
+  <title id="t">KUAN — Integrated Aquifer Intelligence</title>
+  <desc id="d">KUAN. Understand the aquifer. Plan with evidence. A schematic of subsurface strata and a water table; illustrative, not data.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0B0E11"/>
+      <stop offset="1" stop-color="#12171C"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1B6B63" stop-opacity="0"/>
+      <stop offset="0.35" stop-color="#2E9E93" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#45B8AC" stop-opacity="0.75"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#sky)"/>
+  <!-- schematic strata (illustrative): soil, weathered saprolite, fissured layer, basement -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M540 300 C700 282 860 296 1200 276" stroke="#C9A27A" stroke-opacity="0.55" stroke-width="2"/>
+    <path d="M540 360 C720 346 880 362 1200 344" stroke="#C9A27A" stroke-opacity="0.32" stroke-width="1.5"/>
+    <path d="M540 432 C700 420 900 440 1200 418" stroke="#7FA88C" stroke-opacity="0.38" stroke-width="1.5"/>
+    <path d="M540 512 C730 500 890 522 1200 500" stroke="#9C8F7E" stroke-opacity="0.32" stroke-width="1.5"/>
+    <path d="M540 572 C720 562 900 580 1200 566" stroke="#9C8F7E" stroke-opacity="0.2" stroke-width="1.5"/>
+    <path d="M640 452 l26 -18 M712 470 l34 -22 M846 448 l22 -16 M960 470 l30 -24 M1080 446 l26 -18" stroke="#7FA88C" stroke-opacity="0.35" stroke-width="1.5"/>
+  </g>
+  <!-- water table with a drawdown cone under a well (illustrative) -->
+  <path d="M560 398 C700 392 800 396 870 404 C900 430 930 430 960 404 C1040 396 1120 392 1200 390" fill="none" stroke="url(#water)" stroke-width="3"/>
+  <line x1="915" y1="250" x2="915" y2="500" stroke="#EDEAE2" stroke-opacity="0.45" stroke-width="2"/>
+  <circle cx="915" cy="250" r="5" fill="#EDEAE2" fill-opacity="0.7"/>
+  <!-- text: generic local font families only (no font files or remote references) -->
+  <text x="80" y="140" fill="#EDEAE2" font-family="Georgia, 'Times New Roman', serif" font-size="64" letter-spacing="-1">KUAN</text>
+  <text x="80" y="178" fill="#A7B3BD" font-family="'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="16" letter-spacing="2">INTEGRATED AQUIFER INTELLIGENCE</text>
+  <text x="80" y="300" fill="#EDEAE2" font-family="Georgia, 'Times New Roman', serif" font-size="58" letter-spacing="-1">Understand the aquifer.</text>
+  <text x="80" y="368" fill="#A7B3BD" font-family="Georgia, 'Times New Roman', serif" font-size="58" font-style="italic" letter-spacing="-1">Plan with evidence.</text>
+  <text x="80" y="566" fill="#45B8AC" font-family="'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="15" letter-spacing="1.5">IDEATION 2026 · AGRI TECH · TEAM KAJU KATLI · SCHEMATIC, NOT DATA</text>
+</svg>

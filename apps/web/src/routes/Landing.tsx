@@ -14,6 +14,7 @@ import {
 } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
+import { ErrorBoundary } from "../app/ErrorBoundary";
 import { HeroControls, HeroInfoPanel, HeroLabels, HeroLegend, HeroTooltip } from "../features/landing/HeroOverlay";
 import type { DragState, HeroController } from "../features/landing/HeroRuntime";
 import { isDrag } from "../features/landing/heroGesture";
@@ -22,9 +23,10 @@ import { phaseReached } from "../features/landing/heroTimeline";
 import { Poster } from "../features/landing/Poster";
 import { ProductTruth } from "../features/landing/ProductTruth";
 import { hasWebGL2, initialProfile, prefersReducedMotion, type QualityProfile } from "../lib/capabilities";
+import { loadOverview } from "./loaders";
 
 const HeroScene = lazy(() => import("../features/landing/HeroScene"));
-const prefetchWorkspace = () => import("./Overview");
+const prefetchWorkspace = loadOverview; // retryable: the "Retry" overlay below really re-requests a failed chunk
 
 const ALLOWED_NEXT = /^\/app\/(overview|aquifer|scenarios|optimization|compare)$/;
 const QUALITIES: QualityProfile[] = ["low", "balanced", "high"];
@@ -139,6 +141,14 @@ export default function Landing() {
   const onReady = useCallback(() => setSceneReady(true), []);
   const onDiveDone = useCallback(() => void finish(), [finish]);
   const onContextLost = useCallback(() => setSceneFailed(true), []);
+
+  // Links activate on Enter natively; Space gets the same behaviour (and no page scroll) through a synthetic click,
+  // so keyboard, Space and pointer all run the identical ENTER flow (prefetch, dive, context release, navigation).
+  const onEnterKey = (e: KeyboardEvent<HTMLAnchorElement>) => {
+    if (e.key !== " " && e.code !== "Space") return;
+    e.preventDefault();
+    if (!e.repeat) e.currentTarget.click();
+  };
 
   const onEnter = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // keep native link behaviour
@@ -265,6 +275,7 @@ export default function Landing() {
               <Link
                 to={target}
                 onClick={onEnter}
+                onKeyDown={onEnterKey}
                 onMouseEnter={() => (chunk.current ??= prefetchWorkspace())}
                 onFocus={() => (chunk.current ??= prefetchWorkspace())}
                 className="bg-accent inline-flex h-14 items-center rounded-sm px-8 text-base font-semibold uppercase tracking-[0.08em] text-[color:var(--on-accent)] transition-transform hover:brightness-110 active:scale-[0.98]"
@@ -309,6 +320,7 @@ export default function Landing() {
           data-quality={quality}
           data-ready={sceneReady ? "1" : "0"}
           data-webgl={showScene ? "1" : "0"}
+          data-fallback={showScene ? "none" : sceneFailed ? "failed" : "no-webgl"}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -317,6 +329,9 @@ export default function Landing() {
           onKeyDown={onKeyDown}
         >
           {showScene ? (
+            // Own boundary: if the 3D chunk or WebGL start-up fails, only the scene falls back (static cutaway); the
+            // headline, copy and ENTER KUAN are outside it and keep working.
+            <ErrorBoundary onError={onContextLost} fallback={() => <div data-hero-fallback className="bg-app absolute inset-0" />}>
             <Suspense fallback={null}>
               <HeroScene
                 quality={quality}
@@ -336,6 +351,7 @@ export default function Landing() {
                 onContextLost={onContextLost}
               />
             </Suspense>
+            </ErrorBoundary>
           ) : (
             <Poster className="absolute inset-x-6 top-16 h-[30svh] md:left-[38%] md:right-12 md:top-20 md:h-[62svh]" />
           )}
