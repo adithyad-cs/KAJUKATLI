@@ -14,6 +14,7 @@ import numpy as np
 from ..domain import Demand, PlanningProblem, Receptor, ScenarioSet, Well
 from ..fields import _ground
 from ..response.scenarios import ConnectionHypothesis, theis_t0_set
+from ..voi import Candidate
 
 CRS = "KUAN-LOCAL-SYNTH"
 SYNTHETIC_THRESHOLD_SOURCE = "synthetic demonstration value (not a regulatory or field-validated threshold)"
@@ -144,3 +145,31 @@ def demo_cluster() -> DemoCluster:
         optimization_set=opt,
         stress_set=stress,
     )
+
+
+def demo_voi_candidates() -> list[Candidate]:
+    """The two documented candidate investigations of [CALC-02] (docs/PHASE3_VOI_AND_DECISION_INTELLIGENCE.md §6).
+
+    Both pump 100 m³/day for 24 h and read the drawdown at the observed receptor (σ = 0.02 m, A-V01). No costs are
+    attached: KUAN does not invent prices; users enter costs in their own unit.
+    """
+    return [
+        Candidate(
+            action_id="inv_A1",
+            kind="pumping_test",
+            label="A1: pumping test at W2, observe R2 (24 h, 100 m³/day)",
+            well_id="wel_W2",
+            receptor_id="rcp_R2",
+            origin="documented",
+            addresses="W2→R2 response and the expert-assumed H2 connection (binding at R2)",
+        ),
+        Candidate(
+            action_id="inv_A2",
+            kind="pumping_test",
+            label="A2: pumping test at W1, observe R1 (24 h, 100 m³/day)",
+            well_id="wel_W1",
+            receptor_id="rcp_R1",
+            origin="documented",
+            addresses="W1→R1 response",
+        ),
+    ]

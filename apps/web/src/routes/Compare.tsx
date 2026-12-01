@@ -2,17 +2,19 @@
 import * as Plot from "@observablehq/plot";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import { PlotFigure } from "../components/PlotFigure";
+import { vertexSummary } from "../features/optimization/PolyVerification";
 import { Button, Callout, ErrorState, Panel, Skeleton, Td, Th } from "../components/ui";
 import { api } from "../lib/api";
 import { EVAL_LABEL, fmt, m3w, pct } from "../lib/format";
 import { useRun, useRunPlan } from "../lib/queries";
 import { useActiveRuns, useWorkspace } from "../lib/store";
-import type { Formulation, Run } from "../lib/types";
+import type { Formulation, PolyhedralSummary, Run } from "../lib/types";
 
-const ORDER: Formulation[] = ["det", "scn", "box", "bud", "fair"];
+const ORDER: Formulation[] = ["det", "scn", "box", "bud", "poly", "fair"];
+const SERIES = ["var(--color-slate-300)", "var(--accent)", "var(--color-aquifer-300)", "var(--color-aquifer-700)", "var(--color-fissure-400)", "var(--color-saprolite-400)"];
 type CmpRun = Awaited<ReturnType<typeof api.compare>>["runs"][number];
 const METRICS: [string, (r: CmpRun) => string][] = [
   ["Demand fulfilment", (r) => pct(r.metrics?.fulfilment_pct)],
@@ -23,18 +25,34 @@ const METRICS: [string, (r: CmpRun) => string][] = [
 ];
 const SHORT: Record<Formulation, string> = { det: "Deterministic", scn: "Scenario-robust", box: "Box-robust", bud: "Budgeted Γ=2", poly: "Polyhedral-robust", fair: "Fair robust" };
 
+/** Worst-case vertex check of a P-POLY run (props are immutable, so the summary never touches memoized data). */
+function VertexCell({ poly }: { poly: PolyhedralSummary | null }) {
+  if (!poly) return <span className="text-muted">–</span>;
+  const v = vertexSummary(poly);
+  return <span className={v.exceeding > 0 ? "text-danger" : "text-accent"}>{`${v.exceeding} of ${v.vertices} vertices exceed`}</span>;
+}
+
 export default function Compare() {
   const psId = useWorkspace((s) => s.planningScenarioId);
   const runs = useActiveRuns();
   const available = ORDER.filter((f) => runs[f]);
-  const [chosen, setChosen] = useState<Formulation[]>(["det", "scn"]);
-  const selected = chosen.filter((f) => runs[f]);
+  const [params] = useSearchParams();
+  const [chosen, setChosen] = useState<Formulation[]>(() => {
+    const fromUrl = (params.get("plans") ?? "").split(",").filter((f): f is Formulation => (ORDER as string[]).includes(f));
+    return fromUrl.length >= 2 ? fromUrl : ["det", "scn"];
+  });
+  const selected = ORDER.filter((f) => chosen.includes(f) && runs[f]); // canonical order (stable requests and columns)
   const ids = selected.map((f) => runs[f]!);
   const runPlan = useRunPlan();
   const navigate = useNavigate();
   const cmp = useQuery({ queryKey: ["compare", ids], queryFn: () => api.compare(ids), enabled: ids.length >= 2 });
-  const detail = [useRun(runs.det), useRun(runs.scn), useRun(runs.box), useRun(runs.bud), useRun(runs.fair)];
+  const detail = [useRun(runs.det), useRun(runs.scn), useRun(runs.box), useRun(runs.bud), useRun(runs.poly), useRun(runs.fair)];
   const full: Run[] = detail.map((d) => d.data).filter((r): r is Run => !!r && selected.includes(r.formulation));
+
+  const polyById = useMemo<Record<string, PolyhedralSummary>>(
+    () => Object.fromEntries(full.flatMap((r) => (r.polyhedral ? [[r.run_id, r.polyhedral] as const] : []))),
+    [full],
+  );
 
   const matrix = useMemo<Plot.PlotOptions | null>(() => {
     const rows = full.flatMap((r) =>
@@ -82,7 +100,7 @@ export default function Compare() {
       fx: { label: null },
       x: { label: null, axis: null },
       y: { label: "Worst modelled drawdown (m)", grid: true },
-      color: { legend: true, range: ["var(--color-slate-300)", "var(--accent)", "var(--color-aquifer-300)", "var(--color-aquifer-700)", "var(--color-saprolite-400)"] },
+      color: { legend: true, domain: ORDER.map((f) => SHORT[f]), range: SERIES },
       marks: [
         Plot.barY(rows, { fx: "receptor", x: "plan", y: "worst", fill: "plan", tip: true }),
         Plot.ruleY(limits, { fx: "receptor", y: "limit", stroke: "var(--danger)", strokeWidth: 2, strokeDasharray: "6 3" }),
@@ -100,7 +118,7 @@ export default function Compare() {
       fx: { label: null },
       x: { label: null, axis: null },
       y: { label: "Normalized shortage ν (–)", domain: [0, 1], grid: true },
-      color: { legend: true, range: ["var(--color-slate-300)", "var(--accent)", "var(--color-aquifer-300)", "var(--color-aquifer-700)", "var(--color-saprolite-400)"] },
+      color: { legend: true, domain: ORDER.map((f) => SHORT[f]), range: SERIES },
       marks: [Plot.barY(rows, { fx: "well", x: "plan", y: "nu", fill: "plan", tip: true }), Plot.ruleY([0])],
     };
   }, [full]);
@@ -169,6 +187,16 @@ export default function Compare() {
                     ))}
                   </tr>
                 ))}
+                {cmp.data.runs.some((r) => r.formulation === "poly") ? (
+                  <tr>
+                    <Td>Worst case checked at every vertex of the uncertainty set</Td>
+                    {cmp.data.runs.map((r) => (
+                      <Td key={r.run_id} right>
+                        <VertexCell poly={polyById[r.run_id] ?? null} />
+                      </Td>
+                    ))}
+                  </tr>
+                ) : null}
                 {["optimization", "stress"].map((role) => (
                   <tr key={role}>
                     <Td>{role === "optimization" ? "Documented scenarios exceeding a limit" : "Out-of-set stress scenarios exceeding a limit"}</Td>

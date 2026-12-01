@@ -32,6 +32,7 @@ class Cluster(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     crs: Mapped[str] = mapped_column(String(64))
+    vertical_datum: Mapped[str | None] = mapped_column(String(32), nullable=True)
     is_synthetic: Mapped[bool]
     base_bundle: Mapped[dict[str, Any]] = mapped_column(JSONType)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

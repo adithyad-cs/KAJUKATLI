@@ -3,7 +3,9 @@ const NNBSP = " ";
 
 export function fmt(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "–";
-  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  // a value that rounds to zero is shown as 0, never "-0.0" (for example an LP dual of -1e-12)
+  const v = Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value;
+  return v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
 export function withUnit(value: number | null | undefined, unit: string, digits = 1): string {

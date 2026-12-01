@@ -26,6 +26,7 @@ independent check.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from itertools import combinations
 from typing import Any
@@ -273,23 +274,62 @@ def worst_case(problem: PlanningProblem, pset: PolyhedralSet, q: FloatArray) -> 
     return float(-res.fun), np.asarray(res.x, dtype=float)
 
 
+MAX_VERTEX_COMBINATIONS = 500_000
+
+
+def vertex_combinations(pset: PolyhedralSet) -> int:
+    """Number of candidate active sets C(m + n, n) that :func:`vertices` would examine."""
+    m, n = np.asarray(pset.d).shape
+    return math.comb(m + n, n)
+
+
 def vertices(problem: PlanningProblem, pset: PolyhedralSet, tol: float = 1e-9) -> FloatArray:
-    """All vertices of U_j by brute-force enumeration of n active constraints (small n only; used in tests and audits)."""
+    """All vertices of U_j by enumerating every set of n active constraints (small n only; tests, audits and the run
+    record's vertex check). Vectorised in batches; raises ValueError above MAX_VERTEX_COMBINATIONS candidate sets."""
     d, g = aligned(pset, problem.well_ids)
     n = d.shape[1]
+    if vertex_combinations(pset) > MAX_VERTEX_COMBINATIONS:
+        raise ValueError("too many constraint combinations for vertex enumeration")
     a = np.vstack([d, -np.eye(n)])
     b = np.concatenate([g, np.zeros(n)])
-    out: list[FloatArray] = []
-    for rows in combinations(range(a.shape[0]), n):
-        sub = a[list(rows)]
-        if abs(np.linalg.det(sub)) < 1e-12:
+    combos = np.array(list(combinations(range(a.shape[0]), n)), dtype=int)
+    found: list[FloatArray] = []
+    for k in range(0, len(combos), 50_000):
+        cb = combos[k : k + 50_000]
+        mats, rhs = a[cb], b[cb]
+        ok = np.abs(np.linalg.det(mats)) > 1e-12
+        if not ok.any():
             continue
-        x = np.linalg.solve(sub, b[list(rows)])
-        if np.all(a @ x <= b + tol * np.maximum(1.0, np.abs(b))) and not any(
-            np.allclose(x, v, atol=1e-12) for v in out
-        ):
-            out.append(x)
-    return np.array(out)
+        x = np.linalg.solve(mats[ok], rhs[ok][..., None])[..., 0]
+        feas = np.all(x @ a.T <= b + tol * np.maximum(1.0, np.abs(b)), axis=1)
+        found.append(x[feas])
+    if not found or not sum(len(f) for f in found):
+        return np.zeros((0, n))
+    pts = np.concatenate(found)
+    _, first = np.unique(np.round(pts, 14), axis=0, return_index=True)
+    return pts[np.sort(first)]
+
+
+def vertex_check(problem: PlanningProblem, uncertainty: PolyhedralUncertainty, q: FloatArray) -> dict[str, Any]:
+    """Drawdown s0 + α·q at every vertex of each U_j (independent of the dual): counts of vertices above the limit."""
+    s0, smax = problem.baseline(), problem.limit()
+    out: dict[str, Any] = {}
+    for pset in uncertainty.sets:
+        j = problem.receptor_index(pset.receptor_id)
+        if vertex_combinations(pset) > MAX_VERTEX_COMBINATIONS:
+            out[pset.receptor_id] = {"status": "not_enumerated", "reason": "set too large for vertex enumeration"}
+            continue
+        verts = vertices(problem, pset)
+        dd = s0[j] + verts @ np.asarray(q, dtype=float)
+        tol = 1e-6 * max(1.0, abs(float(smax[j])))
+        out[pset.receptor_id] = {
+            "status": "verified" if not np.any(dd > smax[j] + tol) else "violated",
+            "n_vertices": len(verts),
+            "max_drawdown_m": float(dd.max()) if len(dd) else None,
+            "limit_m": float(smax[j]),
+            "exceeding_vertices": int(np.sum(dd > smax[j] + tol)),
+        }
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ set builders

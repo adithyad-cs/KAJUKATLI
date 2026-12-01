@@ -15,6 +15,7 @@ from .boreholes import (
     parse_crs,
     validate_borehole,
     validate_cluster_boreholes,
+    validate_cluster_frame,
 )
 from .density import MIN_SAMPLES, InterpolationBlocked, InterpolationGate, interpolation_gate, require_interpolation
 
@@ -34,4 +35,5 @@ __all__ = [
     "require_interpolation",
     "validate_borehole",
     "validate_cluster_boreholes",
+    "validate_cluster_frame",
 ]

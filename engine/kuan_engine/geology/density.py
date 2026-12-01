@@ -46,6 +46,7 @@ class InterpolationGate:
     def as_dict(self) -> dict[str, Any]:
         return {
             "allowed": self.allowed,
+            "status": "allowed" if self.allowed else "blocked",
             "n_samples": self.n_samples,
             "n_distinct": self.n_distinct,
             "min_samples": MIN_SAMPLES,

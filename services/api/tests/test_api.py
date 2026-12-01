@@ -59,6 +59,7 @@ def test_health_and_version(client: TestClient) -> None:
     assert ready.status_code == 200 and ready.json()["status"] == "ready"
     v = client.get(f"{P}/meta/version").json()
     assert v["engine_version"] == "0.1.0" and "HiGHS" in v["software"]["solver"]
+    assert v["schema_revision"] == "0003_m2_cluster_frame"
 
 
 def test_demo_seed_is_idempotent(client: TestClient) -> None:
@@ -362,6 +363,7 @@ def test_borehole_ingest_and_read_back(client: TestClient, runs: dict[str, dict]
     assert [w["rule_id"] for w in bh["warnings"]] == ["V-BH-05"]  # 10–12 m unlogged gap is stored as a warning
     assert [iv["seq"] for iv in bh["intervals"]] == [0, 1]
     assert bh["intervals"][1]["water_strike_depth_m"] == 25.0 and bh["intervals"][1]["data_class"] == "synthetic"
+    assert bh.pop("interpolation_gate")["status"] == "blocked"  # the POST response carries the gate after the record
     assert client.get(f"{P}/boreholes/{bh['borehole_id']}").json() == bh
     items = client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"]
     assert bh["borehole_id"] in [b["borehole_id"] for b in items]
@@ -416,3 +418,211 @@ def test_timestamps_carry_the_utc_offset(client: TestClient, runs: dict[str, dic
     assert items and all(r["created_at"].endswith("+00:00") for r in items)
     for b in client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"]:
         assert b["created_at"].endswith("+00:00")
+
+
+# ------------------------------------------------------------------------------------------------ M2: cluster frame
+
+UTM_BH = {
+    "name": "Test log (observed)",
+    "x": 500_000.0,
+    "y": 1_600_000.0,
+    "crs": "EPSG:32643",
+    "ground_elevation_m": 600.0,
+    "vertical_datum": "EGM2008",
+    "total_depth_m": 60.0,
+    "intervals": [
+        {"from_depth_m": 0, "to_depth_m": 2, "lithology_code": "SOIL", "source_type": "observed", "confidence": 0.9},
+        {
+            "from_depth_m": 2,
+            "to_depth_m": 20,
+            "lithology_code": "SAP",
+            "weathering_class": "W5",
+            "source_type": "observed",
+            "confidence": 0.8,
+        },
+        {
+            "from_depth_m": 20,
+            "to_depth_m": 38,
+            "lithology_code": "FIS",
+            "weathering_class": "W3",
+            "fracture_observed": True,
+            "water_strike_depth_m": 31.0,
+            "source_type": "interpreted",
+            "confidence": 0.6,
+            "interpreter_id": "int-07",
+        },
+    ],
+}
+
+
+def test_create_epsg_cluster_and_log_boreholes(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    r = client.post(
+        f"{P}/clusters", json={"name": "Test cluster (UTM 43N)", "crs": "EPSG:32643", "vertical_datum": "EGM2008"}
+    )
+    assert r.status_code == 201, r.text
+    c = r.json()
+    assert (c["crs"], c["vertical_datum"], c["is_synthetic"], c["data_class"]) == ("EPSG:32643", "EGM2008", False, None)
+    assert c["wells"] == [] and c["notice"].startswith("No wells")
+    cid = c["cluster_id"]
+    assert cid in {x["cluster_id"] for x in client.get(f"{P}/clusters").json()["items"]}
+
+    b = client.post(f"{P}/clusters/{cid}/boreholes", json=UTM_BH)
+    assert b.status_code == 201, b.text
+    bh = b.json()
+    assert bh["data_class"] == "mixed" and bh["crs"] == "EPSG:32643" and bh["x"] == 500_000.0  # stored as given
+    assert bh["provenance"] == {"source_types": {"observed": 2, "interpreted": 1, "synthetic": 0}, "reprojected": False}
+    fis = bh["intervals"][2]
+    assert (fis["lithology_name"], fis["weathering_name"], fis["data_class"]) == (
+        "fissured / fractured weathered rock",
+        "moderately weathered",
+        "interpreted",
+    )
+    assert fis["fracture_observed"] is True and fis["interpreter_id"] == "int-07"
+    assert fis["confidence_basis"].startswith("interpreter")
+    gate = bh["interpolation_gate"]
+    assert gate["status"] == "blocked" and {"V-SD-01", "V-SD-03"} <= {i["rule_id"] for i in gate["issues"]}
+    listed = client.get(f"{P}/clusters/{cid}/boreholes").json()
+    assert [x["borehole_id"] for x in listed["items"]] == [bh["borehole_id"]]
+    assert listed["interpolation_gate"]["n_distinct"] == 1 and listed["interpolation_gate"]["sample_source_types"] == [
+        "interpreted",
+        "observed",
+    ]
+
+    for change, rule in (
+        ({"crs": "EPSG:32644"}, "V-CRS-02"),  # another zone: no silent reprojection
+        ({"vertical_datum": "MSL_SOI"}, "V-VD-02"),  # differs from the cluster datum: no silent conversion
+        ({"crs": "KUAN-LOCAL-SYNTH", "x": 1.0, "y": 1.0}, "V-CRS-01"),  # synthetic frame with observed data
+    ):
+        bad = client.post(f"{P}/clusters/{cid}/boreholes", json={**UTM_BH, **change})
+        assert bad.status_code == 422 and rule in {e["rule_id"] for e in bad.json()["errors"]}, (change, bad.text)
+    assert len(client.get(f"{P}/clusters/{cid}/boreholes").json()["items"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("body", "rule"),
+    [
+        ({"name": "x", "vertical_datum": "EGM2008"}, "V-CRS-01"),
+        ({"name": "x", "crs": "KUAN-LOCAL-SYNTH", "vertical_datum": "EGM2008"}, "V-CRS-01"),
+        ({"name": "x", "crs": "EPSG:3857", "vertical_datum": "EGM2008"}, "V-CRS-03"),
+        ({"name": "x", "crs": "EPSG:32643"}, "V-VD-01"),
+        ({"name": "x", "crs": "EPSG:32643", "vertical_datum": "LOCAL_SYNTH"}, "V-VD-01"),
+    ],
+)
+def test_cluster_frame_is_validated(client: TestClient, body: dict[str, str], rule: str) -> None:
+    before = len(client.get(f"{P}/clusters").json()["items"])
+    r = client.post(f"{P}/clusters", json=body)
+    assert r.status_code == 422 and r.json()["type"] == "/api/v1/problems/validation-error"
+    assert rule in {e["rule_id"] for e in r.json()["errors"]}
+    assert len(client.get(f"{P}/clusters").json()["items"]) == before
+
+
+def test_demo_synthetic_logs_and_gate(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    client.post(f"{P}/clusters/demo")  # idempotent: logs are not duplicated
+    listed = client.get(f"{P}/clusters/{CLU}/boreholes").json()
+    demo_logs = [b for b in listed["items"] if b["borehole_id"].startswith("bh_demo_")]
+    assert sorted(b["name"] for b in demo_logs) == [f"W{k} (synthetic log)" for k in range(1, 6)]
+    for b in demo_logs:
+        assert b["data_class"] == "synthetic" and b["vertical_datum"] == "LOCAL_SYNTH"
+        assert [iv["lithology_code"] for iv in b["intervals"]][:3] == ["SOIL", "SAP", "FIS"]
+        assert all(
+            iv["source_type"] == "synthetic" and iv["confidence_basis"].startswith("not applicable")
+            for iv in b["intervals"]
+        )
+        assert b["intervals"][2]["water_strike_depth_m"] is not None  # synthetic marker inside the fissured layer
+    gate = listed["interpolation_gate"]
+    assert (
+        gate["status"] == "blocked" and gate["n_distinct"] < 30 and "V-SD-01" in {i["rule_id"] for i in gate["issues"]}
+    )
+    assert gate["sample_source_types"] == ["synthetic"]
+
+
+def test_polyhedral_vertex_check_in_result(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    r = client.post(f"{P}/optimization-runs", json={"planning_scenario_id": "psc_demo_week", "formulation": "poly"})
+    vc = r.json()["polyhedral"]["vertex_check"]
+    assert set(vc) == {"rcp_R1", "rcp_R2"}
+    for c in vc.values():
+        assert c["status"] == "verified" and c["exceeding_vertices"] == 0 and c["n_vertices"] > 0
+        assert c["max_drawdown_m"] <= c["limit_m"] + 1e-6
+
+
+# ------------------------------------------------------------------------------------------------ Phase 3: VoI
+
+
+def test_voi_default_reproduces_calc02(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    rid = runs["scn"]["run_id"]
+    r = client.post(f"{P}/optimization-runs/{rid}/voi", json={})
+    assert r.status_code == 200, r.text
+    v = r.json()
+    assert v["status"] == "assessed" and v["data_class"] == "synthetic" and v["provenance"] == "derived"
+    assert v["review_status"] == "pending_hydrogeologist_review" and v["is_synthetic"] is True
+    assert round(v["prior"]["expected_loss_m3eq_per_week"], 2) == 509.70 and round(v["evpi_m3eq_per_week"], 2) == 342.27
+    acts = {a["action_id"]: a for a in v["actions"]}
+    assert (
+        round(acts["inv_A1"]["evsi_m3eq_per_week"], 2) == 74.25
+        and round(acts["inv_A2"]["evsi_m3eq_per_week"], 2) == 0.0
+    )
+    assert {a["origin"] for a in v["actions"]} == {"documented", "generated"}
+    ranks = [a["rank"] for a in v["actions"]]
+    assert ranks == list(range(1, len(ranks) + 1))
+    assert v["recommendation"]["action_id"] == v["actions"][0]["action_id"]
+    assert v["method"]["seed"] == 20261129 and v["method"]["prior"] == "equal" and len(v["analysis_hash"]) == 64
+    assert v["base_run_note"] is None
+    again = client.post(f"{P}/optimization-runs/{rid}/voi").json()  # no body: same defaults, same numbers
+    assert again["actions"] == v["actions"] and again["analysis_hash"] == v["analysis_hash"]
+
+
+def test_voi_explicit_candidates_costs_and_notes(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    body = {
+        "candidates": [
+            {
+                "action_id": "inv_A1",
+                "kind": "pumping_test",
+                "label": "Test W2 → R2",
+                "well_id": "wel_W2",
+                "receptor_id": "rcp_R2",
+                "cost": 20,
+                "cost_unit": "CU",
+            }
+        ],
+        "decision_horizon_weeks": 4,
+        "value_per_m3eq": 0.5,
+        "value_unit": "CU",
+    }
+    v = client.post(f"{P}/optimization-runs/{runs['scn']['run_id']}/voi", json=body).json()
+    assert [a["action_id"] for a in v["actions"]] == ["inv_A1"]  # no generated candidates unless asked
+    a = v["actions"][0]
+    assert round(a["evsi_m3eq_per_week"], 2) == 74.25
+    assert a["net_value"] == pytest.approx(4 * a["evsi_m3eq_per_week"] * 0.5 - 20) and a["net_value_unit"] == "CU"
+    det = client.post(
+        f"{P}/optimization-runs/{runs['det']['run_id']}/voi", json={"candidates": body["candidates"]}
+    ).json()
+    assert det["base_run_formulation"] == "det" and "P-SCN" in det["base_run_note"]
+
+
+def test_voi_validation_and_not_found(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    rid = runs["scn"]["run_id"]
+    bad_well = {
+        "candidates": [{"action_id": "x", "kind": "pumping_test", "well_id": "wel_NOPE", "receptor_id": "rcp_R1"}]
+    }
+    r = client.post(f"{P}/optimization-runs/{rid}/voi", json=bad_well)
+    assert r.status_code == 422 and {e["rule_id"] for e in r.json()["errors"]} == {"V-VOI-03"}
+    bad_kind = {"candidates": [{"action_id": "x", "kind": "packer_test", "receptor_id": "rcp_R1"}]}
+    assert client.post(f"{P}/optimization-runs/{rid}/voi", json=bad_kind).json()["errors"][0]["field"] == "kind"
+    weights = client.post(f"{P}/optimization-runs/{rid}/voi", json={"prior_weights": {"rsc_x": 1.0}})
+    assert weights.status_code == 422 and "V-VOI-02" in {e["rule_id"] for e in weights.json()["errors"]}
+    assert client.post(f"{P}/optimization-runs/run_nope/voi", json={}).status_code == 404
+    assert client.post(f"{P}/optimization-runs/{rid}/voi", json={"n_noise": 5}).status_code == 422
+
+
+def test_voi_not_assessable_when_no_plan_exists(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    ps = client.post(
+        f"{P}/clusters/{CLU}/planning-scenarios",
+        json={"name": "Baseline above limit (VoI)", "overrides": {"baseline_drawdown_m": {"rcp_R1": 0.60}}},
+    ).json()
+    client.post(f"{P}/planning-scenarios/{ps['planning_scenario_id']}/validate")
+    run = client.post(
+        f"{P}/optimization-runs", json={"planning_scenario_id": ps["planning_scenario_id"], "formulation": "scn"}
+    ).json()
+    v = client.post(f"{P}/optimization-runs/{run['run_id']}/voi", json={}).json()
+    assert v["status"] == "not_assessable" and "protected limit" in v["reason"]
+    assert v["recommendation"] is None and all(a["status"] == "not_assessable" for a in v["actions"])

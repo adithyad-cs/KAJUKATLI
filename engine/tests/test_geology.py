@@ -230,3 +230,43 @@ def test_gate_handles_empty_and_non_finite_input() -> None:
     assert not g.allowed and g.n_samples == 0
     pts = np.vstack([_grid(6, 5), [[np.nan, 1.0]]])
     assert interpolation_gate(pts).n_samples == 30
+
+
+# ------------------------------------------------------------------------------------------------ cluster frame
+
+
+@pytest.mark.parametrize(
+    ("crs", "datum", "rule"),
+    [
+        (None, "EGM2008", "V-CRS-01"),
+        ("KUAN-LOCAL-SYNTH", "EGM2008", "V-CRS-01"),  # reserved for the synthetic demo
+        ("UTM43N", "EGM2008", "V-CRS-01"),
+        ("EPSG:3857", "EGM2008", "V-CRS-03"),
+        ("EPSG:32643", None, "V-VD-01"),
+        ("EPSG:32643", "NAVD88", "V-VD-01"),
+        ("EPSG:32643", "LOCAL_SYNTH", "V-VD-01"),
+    ],
+)
+def test_cluster_frame_rules(crs: str | None, datum: str | None, rule: str) -> None:
+    from kuan_engine.geology import validate_cluster_frame
+
+    assert rule in _rules(validate_cluster_frame(crs, datum))
+
+
+def test_cluster_frame_accepts_supported_epsg_and_datum() -> None:
+    from kuan_engine.geology import validate_cluster_frame
+
+    for crs in ("EPSG:4326", "EPSG:32643", "EPSG:32644"):
+        assert validate_cluster_frame(crs, "EGM2008") == []
+
+
+def test_borehole_datum_must_match_the_cluster_datum() -> None:
+    issues = validate_cluster_boreholes([_bh(vertical_datum="MSL_SOI")], UTM, cluster_vertical_datum="EGM2008")
+    assert [(i.rule_id, i.entity_id) for i in issues] == [("V-VD-02", "bh_1")]
+    assert validate_cluster_boreholes([_bh()], UTM, cluster_vertical_datum="EGM2008") == []
+    assert validate_cluster_boreholes([_bh(ground_elevation_m=None, vertical_datum=None)], UTM, "EGM2008") == []
+
+
+def test_gate_status_field() -> None:
+    assert interpolation_gate(_grid(6, 5)).as_dict()["status"] == "allowed"
+    assert interpolation_gate(_grid(6, 5)[:29]).as_dict()["status"] == "blocked"

@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "apps" / "web"
 OUT = WEB / "public-snapshot"
 SNAP = OUT / "snapshot"
-FORMULATIONS = ["det", "scn", "box", "bud", "fair"]
+FORMULATIONS = ["det", "scn", "box", "bud", "poly", "fair"]
 
 
 def key_for(method: str, path: str) -> str:
@@ -45,7 +45,13 @@ def main() -> int:
     shutil.copytree(WEB / "public", OUT)
     (SNAP / "r").mkdir(parents=True)
     (SNAP / "f").mkdir(parents=True)
-    index: dict[str, dict[str, str] | dict[str, object]] = {"entries": {}, "runs": {}, "sweeps": {}, "binary": {}}
+    index: dict[str, dict[str, str] | dict[str, object]] = {
+        "entries": {},
+        "runs": {},
+        "sweeps": {},
+        "voi": {},
+        "binary": {},
+    }
     entries, binary = index["entries"], index["binary"]
     assert isinstance(entries, dict) and isinstance(binary, dict)
 
@@ -96,6 +102,13 @@ def main() -> int:
                 r = c.post(f"/api/v1/optimization-runs/{runs['scn']}/sweeps", json={"kind": kind, "values": values})
                 r.raise_for_status()
                 index["sweeps"][f"{runs['scn']}|{kind}"] = save(r.json())  # type: ignore[index]
+            # Phase 3 "what to measure next": the default VoI analysis of the scenario-robust run (seeded, exact)
+            r = c.post(f"/api/v1/optimization-runs/{runs['scn']}/voi", json={})
+            r.raise_for_status()
+            index["voi"][runs["scn"]] = save(r.json())  # type: ignore[index]
+            # Phase 2 evidence: synthetic demo logs and the sample-density gate
+            get("/api/v1/clusters/clu_demo_synthetic/boreholes")
+            get("/api/v1/clusters/clu_demo_synthetic/interpolation-readiness")
             scn_run = c.get(f"/api/v1/optimization-runs/{runs['scn']}").json()
             scenario_ids = [None] + [o["scenario_id"] for e in scn_run["evaluations"] for o in e["outcomes"]]
             pairs = [("scn", "det"), ("det", None), ("scn", None), ("det", "scn")]

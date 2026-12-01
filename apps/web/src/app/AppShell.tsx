@@ -1,5 +1,5 @@
 // Global application shell (docs/APPLICATION_UX_SPECIFICATION.md §1): navigation rail, top bar, synthetic banner.
-// Phase gating (status doc §4): only implemented M1 routes appear in the navigation.
+// Phase gating (status doc §4): only implemented routes appear in the navigation.
 import { useQuery } from "@tanstack/react-query";
 import { NavLink, Outlet, useLocation } from "react-router";
 
@@ -17,6 +17,7 @@ const NAV = [
       { to: "/app/compare", label: "Compare" },
     ],
   },
+  { group: "Investigate", items: [{ to: "/app/evidence", label: "Evidence & next measurement" }] },
 ];
 
 function ServiceStatus() {
@@ -92,7 +93,7 @@ export function AppShell() {
             ))}
           </ul>
           <p className="hidden px-6 pb-4 text-xs text-muted md:block">
-            Evidence, hydrogeology, spatial uncertainty and VOI screens are Phase 2–3 and hidden until implemented.
+            Spatial uncertainty maps, multi-period planning and decision records are Phase 2–3 and hidden until implemented.
           </p>
         </nav>
         <main id="main" key={location.pathname} className="min-w-0 flex-1 p-4 md:p-8">

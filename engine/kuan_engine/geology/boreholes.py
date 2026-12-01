@@ -353,11 +353,90 @@ def validate_borehole(bh: Borehole, cluster_crs: str) -> list[Issue]:
     return _crs_issues(bh, cluster_crs) + _datum_issues(bh) + _interval_issues(bh)
 
 
-def validate_cluster_boreholes(boreholes: list[Borehole], cluster_crs: str) -> list[Issue]:
-    """Per-borehole issues plus cluster-wide rules (one vertical datum, unique ids)."""
+def validate_cluster_frame(crs: str | None, vertical_datum: str | None) -> list[Issue]:
+    """Rules for creating a (non-synthetic) cluster: an explicit, supported EPSG CRS and a real vertical datum.
+
+    The synthetic frame and datum are reserved for the synthetic demonstration cluster; nothing is reprojected."""
+
+    def block(rule: str, fld: str, message: str, fix: str) -> Issue:
+        return Issue(rule, "blocker", "cluster", None, fld, message, fix)
+
+    out: list[Issue] = []
+    if not crs:
+        out.append(block("V-CRS-01", "crs", "Horizontal CRS missing", "Declare the CRS as EPSG:<code>"))
+    elif crs == SYNTHETIC_FRAME:
+        out.append(
+            block(
+                "V-CRS-01",
+                "crs",
+                f"{SYNTHETIC_FRAME} is reserved for the synthetic demonstration cluster",
+                "Declare the real CRS as EPSG:<code>",
+            )
+        )
+    else:
+        try:
+            code = parse_crs(crs)
+        except ValueError as exc:
+            out.append(block("V-CRS-01", "crs", str(exc), "Declare the CRS as EPSG:<code>"))
+        else:
+            if code not in SUPPORTED_EPSG:
+                out.append(
+                    block(
+                        "V-CRS-03",
+                        "crs",
+                        f"EPSG:{code} is not a supported CRS ({sorted(SUPPORTED_EPSG)})",
+                        "Use a supported CRS; KUAN does not reproject silently",
+                    )
+                )
+    if not vertical_datum:
+        out.append(
+            block(
+                "V-VD-01",
+                "vertical_datum",
+                "Vertical datum missing",
+                f"Declare one of {sorted(d for d in VERTICAL_DATUMS if d != 'LOCAL_SYNTH')}",
+            )
+        )
+    elif vertical_datum not in VERTICAL_DATUMS:
+        out.append(
+            block(
+                "V-VD-01",
+                "vertical_datum",
+                f"Unknown vertical datum '{vertical_datum}'",
+                f"Use one of {sorted(VERTICAL_DATUMS)}",
+            )
+        )
+    elif vertical_datum == "LOCAL_SYNTH":
+        out.append(
+            block("V-VD-01", "vertical_datum", "LOCAL_SYNTH is reserved for synthetic records", "Use a real datum")
+        )
+    return out
+
+
+def validate_cluster_boreholes(
+    boreholes: list[Borehole], cluster_crs: str, cluster_vertical_datum: str | None = None
+) -> list[Issue]:
+    """Per-borehole issues plus cluster-wide rules (one vertical datum — the cluster's, when declared — and unique
+    ids). Heights are never converted between datums."""
     out: list[Issue] = []
     for bh in boreholes:
         out.extend(validate_borehole(bh, cluster_crs))
+        if (
+            cluster_vertical_datum
+            and bh.ground_elevation_m is not None
+            and bh.vertical_datum
+            and bh.vertical_datum != cluster_vertical_datum
+        ):
+            out.append(
+                _blocker(
+                    "V-VD-02",
+                    bh.borehole_id,
+                    "vertical_datum",
+                    f"Collar datum {bh.vertical_datum} differs from the cluster datum {cluster_vertical_datum}; "
+                    "KUAN does not convert heights silently",
+                    f"Convert the collar elevation to {cluster_vertical_datum} with a documented transformation",
+                )
+            )
     datums = sorted({bh.vertical_datum for bh in boreholes if bh.ground_elevation_m is not None and bh.vertical_datum})
     if len(datums) > 1:
         out.append(
