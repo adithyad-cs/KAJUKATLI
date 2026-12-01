@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document | `docs/LANDING_PAGE_AND_MOTION_SPEC.md` (16 of 34) |
-| Status | v0.2 — **implemented in M1 (local, 2026-11-30)**; the implementation record and deviations are in §12 |
+| Status | v0.2 — **implemented in M1 (local, 2026-11-30)**; the implementation record and deviations are in §12. §13 describes the approved ambient background |
 | Last updated | 2026-11-29 |
 | Owner (role) | UI/UX lead + frontend/visualization lead |
 | Depends on | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), [UI_UX_REFERENCE_RESEARCH.md](UI_UX_REFERENCE_RESEARCH.md), [3D_SIMULATION_RESEARCH.md](3D_SIMULATION_RESEARCH.md) (R3F selected for the hero) |
@@ -207,6 +207,55 @@ Deep links: if the landing was reached with `?next=/app/aquifer` (or similar `/a
 * Each `/app/*` screen loads through a retryable import with its own error boundary. A failed chunk shows a KUAN-styled message with **Retry**; Retry re-imports the failed module with an `attempt` parameter, because browsers cache a failed `import()`, so it recovers without a page reload. Errors outside a screen reach a router-level KUAN error page.
 * `og:image` points to a local, self-contained `public/og-poster.svg` (1200 × 630, no remote fonts or images). Some social platforms do not render SVG previews; a PNG rendition would be needed for those.
 * Tests: `e2e/resilience.spec.ts`, `src/app/retryableImport.test.ts`, `src/app/RouteBoundary.test.tsx`.
+
+
+## 13. Ambient background ("Ambient Aquifer"), approved 2026-12-01
+
+Branch `experiment/kuan-ambient-background`, worktree `../KUAN-ambient-background-experiment`, created 2026-11-30 and aligned on 2026-12-01 onto
+the approved baseline `ffe9441` (tag `kuan-approved-baseline-20261130`, including the M1 acceptance fixes). **Approved by the team leader on
+2026-12-01 and merged into the local baseline.** The previous baseline without it is `ffe9441` (kept in the savepoint archive).
+
+**Concept.** The plain page colour behind the hero becomes a slow, graded loop of real footage: a flooded rock cave lit by a single shaft of
+daylight that falls behind and onto the aquifer block, with soft water-light caustics drifting over the rock in the open upper and right area.
+Deep ink and slate (mineral blue) in the shadows, muted aquifer teal in the light (one gradient map built from the design tokens). Decorative
+only: it is not data, not a model output and not the study area (KUAN's aquifers are weathered and fractured hard rock, not caves), so it
+carries no data class and is hidden from assistive technology.
+
+**Assets.** "Underwater Cave with Stunning Light Beam" by JUN HO LEE and "Peaceful Water Ripple Reflections in Sunlight" by dumitru bumbu
+(both Pexels, Pexels License: commercial use and modification permitted, attribution not required). Sources, licence check, every processing
+step and the checksums are recorded beside the files in `apps/web/public/media/ambient/SOURCE-AND-LICENSE.md`.
+
+**Layering (no foreground change).** `AmbientBackground` is the first child of the hero `<section>` (`relative isolate`), at `-z-10`:
+directly above the page colour (`bg-app` on the route root) and below the header, copy, canvas, labels and panels. Video (or its still) →
+contrast overlays → the unchanged hero. `pointer-events: none`, `aria-hidden`; the canvas keeps every hover, click, drag and wheel. The phone
+copy panel stays opaque; the background fades into it above 42svh.
+
+**Motion.** The light shaft runs at 0.5× (every 59.94 fps source frame shown once at 29.97 fps); the caustics run at about 0.58× with blended
+frame interpolation, only their bright light network kept, softened and masked away from the copy column, the bottom band and the header strip.
+A 13.11 s loop whose last 3 s crossfade into its start (the wrap step is within the ordinary frame-to-frame range). Mean brightness drifts
+gently between 44 and 56 (of 255) over the loop.
+No cursor effects, particles or flashes are added.
+
+**Loading and playback.** The still (WebP, 43 KB desktop, 35 KB phone) paints with the page and fades up over 2.4 s with the introduction (no fade for
+returning visitors or reduced motion). The video starts once the hero scene is ready (or after 3 s) and fades in when it is playing; its first
+frame equals the still. VP9 WebM first, H.264 MP4 fallback; side layout 1920 × 1080 (4.87 MB WebM, 6.52 MB MP4), stacked layout 720 × 1280
+(2.11 MB WebM, 2.20 MB MP4). Muted, looping, inline, no picture-in-picture or remote playback. It pauses when the hero is off screen, when the
+page is hidden and when **Pause motion** is pressed (WCAG 2.2.2). Reduced motion, the Low-power quality profile and Save-Data show the still
+only. The element is released (source removed, `load()`) on unmount, so no video survives ENTER KUAN. Local files only; the offline snapshot
+copies them with the rest of `public/`.
+
+**Contrast** (WCAG, text token against the 95th-percentile background luminance in each text box, worst of six samples across the loop):
+hero copy ≥ 5.9:1 everywhere (headline ≥ 10.9:1, body ≥ 8.5:1, caption ≥ 6.1:1, header line ≥ 6.5:1); baseline 8.0–16.1:1. The header strip
+and the copy column are locally darkened for this; an earlier overlay left the header line at 2.6:1 and was corrected.
+
+**Tests.** Unit: `AmbientBackground.test.tsx` (still-only paths, lazy start, local muted looping source and its release, pause and resume).
+End-to-end: `e2e/ambient.spec.ts` (plays behind the hero and stays inert to the pointer, no third-party requests, Pause motion, reduced motion
+and Low-power still, portrait source on phones).
+
+**Open for the team leader.** (1) CLAUDE.md §4.7 asks for conceptual art to be captioned; the footage is decorative and the copy was kept
+unchanged on instruction, so no caption was added; a short clause in the FIG. 01 caption is possible. (2) The Pexels licence was read through
+search extracts (the site blocks automated requests here); confirm it in a browser before any deployment. (3) Measured with software
+rendering only; GPU and hardware video decoding are not verified.
 
 ## Related documents
 

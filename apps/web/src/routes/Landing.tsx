@@ -15,6 +15,7 @@ import {
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ErrorBoundary } from "../app/ErrorBoundary";
+import { AmbientBackground } from "../features/landing/AmbientBackground";
 import { HeroControls, HeroInfoPanel, HeroLabels, HeroLegend, HeroTooltip } from "../features/landing/HeroOverlay";
 import type { DragState, HeroController } from "../features/landing/HeroRuntime";
 import { isDrag } from "../features/landing/heroGesture";
@@ -71,6 +72,9 @@ export default function Landing() {
   const storedQuality = useHero((s) => s.quality);
   const quality = storedQuality ?? initialQuality;
   const heroPhase = useHero((s) => s.phase);
+  const paused = useHero((s) => s.paused);
+  const [saveData] = useState(() => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true);
+  const [ambientDue, setAmbientDue] = useState(false);
   const [visible, setVisible] = useState(true);
   const [sceneReady, setSceneReady] = useState(false);
   const [sceneFailed, setSceneFailed] = useState(false);
@@ -103,6 +107,12 @@ export default function Landing() {
       document.removeEventListener("keydown", onKey);
     };
   }, [reduced, initialQuality, returning]);
+
+  useEffect(() => {
+    // The background video starts once the hero scene is ready, or after 3 s if the scene is slow to start.
+    const t = window.setTimeout(() => setAmbientDue(true), 3000);
+    return () => window.clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     const el = sectionEl.current;
@@ -243,6 +253,13 @@ export default function Landing() {
   return (
     <div className="bg-app text-main">
       <section ref={sectionEl} className="relative isolate flex min-h-svh flex-col overflow-hidden" aria-labelledby="hero-title">
+        <AmbientBackground
+          shape={desktop ? "wide" : "tall"}
+          animated={!reduced && !saveData && quality !== "low"}
+          start={sceneReady || !showScene || ambientDue}
+          play={visible && !paused}
+          fadeIn={animateIntro}
+        />
         <header
           className="pointer-events-none relative z-10 flex items-start justify-between gap-6 px-6 py-5 transition-opacity duration-300 md:items-center md:px-12"
           style={{ opacity: entering ? 0 : 1 }}
