@@ -31,7 +31,7 @@ RECHECK_TOLERANCE = 1e-6
 
 @dataclass(frozen=True)
 class Row:
-    kind: str  # demand | drawdown_limit | fairness_cap | budget_drawdown | budget_link
+    kind: str  # demand | drawdown_limit | fairness_cap | budget_drawdown | budget_link | poly_dual | poly_drawdown
     receptor_id: str | None = None
     well_id: str | None = None
     scenario_id: str | None = None

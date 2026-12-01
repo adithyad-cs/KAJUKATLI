@@ -78,6 +78,42 @@ class FieldArtifact(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class Borehole(Base):
+    """Phase 2: borehole collar (original coordinates + CRS, no reprojection; elevation with its vertical datum)."""
+
+    __tablename__ = "borehole"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    cluster_id: Mapped[str] = mapped_column(ForeignKey("cluster.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    x: Mapped[float]
+    y: Mapped[float]
+    crs: Mapped[str] = mapped_column(String(64))
+    ground_elevation_m: Mapped[float | None] = mapped_column(nullable=True)
+    vertical_datum: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    total_depth_m: Mapped[float | None] = mapped_column(nullable=True)
+    data_class: Mapped[str] = mapped_column(String(20))
+    warnings: Mapped[list[dict[str, Any]]] = mapped_column(JSONType)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BoreholeInterval(Base):
+    """Phase 2: one logged depth interval (m below ground) with lithology, weathering, fractures and provenance."""
+
+    __tablename__ = "borehole_interval"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    borehole_id: Mapped[str] = mapped_column(ForeignKey("borehole.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int]
+    from_depth_m: Mapped[float]
+    to_depth_m: Mapped[float]
+    lithology_code: Mapped[str] = mapped_column(String(16))
+    weathering_class: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    fracture_observed: Mapped[bool | None] = mapped_column(nullable=True)
+    water_strike_depth_m: Mapped[float | None] = mapped_column(nullable=True)
+    source_type: Mapped[str] = mapped_column(String(12))
+    confidence: Mapped[float]
+    interpreter_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_event"
     id: Mapped[str] = mapped_column(String(40), primary_key=True)

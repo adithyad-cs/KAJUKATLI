@@ -239,3 +239,180 @@ def test_unimplemented_backends_are_rejected(monkeypatch: pytest.MonkeyPatch, na
     monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError):
         Settings()
+
+
+# ------------------------------------------------------------------------------------------------ M2: P-POLY
+
+WELLS = ["wel_W1", "wel_W2", "wel_W3", "wel_W4", "wel_W5"]
+
+
+def _box_set(receptor_id: str, g: list[float]) -> dict:  # type: ignore[type-arg]
+    eye = [[1.0 if i == k else 0.0 for i in range(5)] for k in range(5)]
+    return {"receptor_id": receptor_id, "well_ids": WELLS, "d": eye, "g": g}
+
+
+def _poly_run(client: TestClient, options: dict) -> object:  # type: ignore[type-arg]
+    return client.post(
+        f"{P}/optimization-runs",
+        json={"planning_scenario_id": "psc_demo_week", "formulation": "poly", "options": options},
+    )
+
+
+def test_polyhedral_run_manifest_and_rerun(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    r = client.post(f"{P}/optimization-runs", json={"planning_scenario_id": "psc_demo_week", "formulation": "poly"})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["solver_status"] == "optimal" and body["is_synthetic"] is True
+    ev = next(e for e in body["evaluations"] if e["role"] == "optimization")
+    assert ev["violations"] == 0 and ev["evaluation_label"] == "in_sample"
+    # between P-SCN and P-BOX: never more optimistic than the documented scenarios, less conservative than the box
+    fulfil = body["metrics"]["fulfilment_pct"]
+    assert runs["box"]["metrics"]["fulfilment_pct"] < fulfil <= runs["scn"]["metrics"]["fulfilment_pct"] + 1e-9
+    poly = body["polyhedral"]
+    assert poly["source"] == "ensemble_box_pairs" and poly["n_rows"] == {"rcp_R1": 15, "rcp_R2": 15}
+    limits = {rec["receptor_id"]: rec["protected_limit_m"] for rec in body["receptors"]}
+    for rid, worst in poly["worst_case_drawdown_m"].items():
+        assert worst <= limits[rid] + 1e-9
+    assert all(v is not None for v in body["shadow_prices"]["finite_difference_0_01m"].values())
+    m = client.get(f"{P}/optimization-runs/{body['run_id']}/manifest").json()
+    assert m["uncertainty_set"]["type"] == "polyhedral"
+    assert m["options"]["polyhedral"]["source"] == "ensemble_box_pairs"
+    assert m["options"]["pumping_cost_weight"] == 0.0
+    rr = client.post(f"{P}/optimization-runs/{body['run_id']}/rerun").json()
+    assert rr["reproduced"] is True
+
+
+def test_polyhedral_explicit_sets_and_gate(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    ok = _poly_run(client, {"polyhedral_sets": [_box_set("rcp_R1", [1e-4] * 5), _box_set("rcp_R2", [1e-4] * 5)]})
+    assert ok.status_code == 201, ok.text  # type: ignore[attr-defined]
+    assert ok.json()["polyhedral"]["source"] == "explicit"  # type: ignore[attr-defined]
+
+    good_r2 = _box_set("rcp_R2", [1e-4] * 5)
+    cases = [
+        ([_box_set("rcp_R1", [-1e-4, 1e-4, 1e-4, 1e-4, 1e-4]), good_r2], "V-POLY-02"),  # empty
+        ([{"receptor_id": "rcp_R1", "well_ids": WELLS, "d": [[1, 0, 0, 0, 0]], "g": [1e-4]}, good_r2], "V-POLY-03"),
+        ([{**_box_set("rcp_R1", [1e-4] * 5), "unit": "m_per_m3_per_day"}, good_r2], "V-POLY-01"),
+        ([good_r2], "V-POLY-01"),  # no set for rcp_R1
+    ]
+    for sets, rule in cases:
+        r = _poly_run(client, {"polyhedral_sets": sets})
+        assert r.status_code == 422, r.text  # type: ignore[attr-defined]
+        assert r.headers["content-type"].startswith("application/problem+json")  # type: ignore[attr-defined]
+        errs = r.json()["errors"]  # type: ignore[attr-defined]
+        assert {e["rule_id"] for e in errs} == {rule} and all(e["entity_id"] == "rcp_R1" for e in errs)
+    misuse = client.post(
+        f"{P}/optimization-runs",
+        json={
+            "planning_scenario_id": "psc_demo_week",
+            "formulation": "scn",
+            "options": {"polyhedral_sets": [good_r2]},
+        },
+    )
+    assert misuse.status_code == 422 and misuse.json()["errors"][0]["field"] == "options.polyhedral_sets"
+
+
+def test_cost_tie_breaker_options(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    r = _poly_run(client, {"pumping_cost_weight": 1e-6, "pumping_cost": {"wel_W1": 2.0}})
+    assert r.status_code == 201, r.text  # type: ignore[attr-defined]
+    m = client.get(f"{P}/optimization-runs/{r.json()['run_id']}/manifest").json()  # type: ignore[attr-defined]
+    assert m["options"]["pumping_cost_weight"] == 1e-6 and m["options"]["pumping_cost"] == [["wel_W1", 2.0]]
+    bad = _poly_run(client, {"pumping_cost_weight": 0.1, "pumping_cost": {"wel_NOPE": 1.0}})
+    assert bad.status_code == 422  # type: ignore[attr-defined]
+    assert _poly_run(client, {"pumping_cost_weight": -1}).status_code == 422  # type: ignore[attr-defined]
+
+
+# ------------------------------------------------------------------------------------------------ M2: boreholes
+
+CLU = "clu_demo_synthetic"
+
+
+def _syn_iv(f: float, t: float, code: str, **kw: object) -> dict:  # type: ignore[type-arg]
+    return {
+        "from_depth_m": f,
+        "to_depth_m": t,
+        "lithology_code": code,
+        "source_type": "synthetic",
+        "confidence": 1.0,
+        **kw,
+    }
+
+
+def _syn_bh(name: str, x: float, y: float, **kw: object) -> dict:  # type: ignore[type-arg]
+    return {
+        "name": name,
+        "x": x,
+        "y": y,
+        "crs": "KUAN-LOCAL-SYNTH",
+        "ground_elevation_m": 600.0,
+        "vertical_datum": "LOCAL_SYNTH",
+        "total_depth_m": 40.0,
+        "intervals": [
+            _syn_iv(0.0, 10.0, "SAP", weathering_class="W5"),
+            _syn_iv(12.0, 40.0, "BAS", weathering_class="W1", fracture_observed=False, water_strike_depth_m=25.0),
+        ],
+        **kw,
+    }
+
+
+def test_borehole_ingest_and_read_back(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    r = client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Synthetic log A", 120.0, 80.0))
+    assert r.status_code == 201, r.text
+    bh = r.json()
+    assert bh["data_class"] == "synthetic" and bh["crs"] == "KUAN-LOCAL-SYNTH"
+    assert [w["rule_id"] for w in bh["warnings"]] == ["V-BH-05"]  # 10–12 m unlogged gap is stored as a warning
+    assert [iv["seq"] for iv in bh["intervals"]] == [0, 1]
+    assert bh["intervals"][1]["water_strike_depth_m"] == 25.0 and bh["intervals"][1]["data_class"] == "synthetic"
+    assert client.get(f"{P}/boreholes/{bh['borehole_id']}").json() == bh
+    items = client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"]
+    assert bh["borehole_id"] in [b["borehole_id"] for b in items]
+    assert client.get(f"{P}/boreholes/bh_nope").status_code == 404
+    assert client.post(f"{P}/clusters/clu_nope/boreholes", json=_syn_bh("x", 0.0, 0.0)).status_code == 404
+
+
+def test_borehole_crs_datum_and_interval_rules(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    before = len(client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"])
+    if before == 0:  # the datum check below needs one stored borehole
+        client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Synthetic log A", 120.0, 80.0))
+        before = 1
+    observed = [{**_syn_iv(0.0, 10.0, "SAP"), "source_type": "observed", "confidence": 0.8}]
+    cases = [
+        (
+            _syn_bh("UTM", 500_000.0, 1_600_000.0, crs="EPSG:32643"),
+            "V-CRS-02",
+        ),  # cluster frame differs: no reprojection
+        (_syn_bh("No CRS", 1.0, 1.0, crs=None), "V-CRS-01"),
+        (_syn_bh("Observed in synthetic frame", 1.0, 1.0, intervals=observed), "V-CRS-01"),
+        (_syn_bh("Other datum", 1.0, 1.0, vertical_datum="EGM2008"), "V-VD-02"),  # mixed datums in one cluster
+        (_syn_bh("No datum", 1.0, 1.0, vertical_datum=None), "V-VD-01"),
+        (_syn_bh("Overlap", 1.0, 1.0, intervals=[_syn_iv(0, 10, "SAP"), _syn_iv(5, 20, "BAS")]), "V-BH-01"),
+        (_syn_bh("Bad code", 1.0, 1.0, intervals=[_syn_iv(0, 10, "GRANITE")]), "V-BH-02"),
+        (_syn_bh("Strike", 1.0, 1.0, intervals=[_syn_iv(0, 10, "SAP", water_strike_depth_m=30.0)]), "V-BH-03"),
+    ]
+    for payload, rule in cases:
+        r = client.post(f"{P}/clusters/{CLU}/boreholes", json=payload)
+        assert r.status_code == 422, (payload["name"], r.text)
+        assert r.headers["content-type"].startswith("application/problem+json")
+        assert rule in {e["rule_id"] for e in r.json()["errors"]}, (payload["name"], r.json())
+    assert len(client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"]) == before  # nothing stored
+
+
+def test_interpolation_readiness_blocks_sparse_boreholes(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Synthetic log B", 300.0, 260.0))
+    r = client.get(f"{P}/clusters/{CLU}/interpolation-readiness")
+    assert r.status_code == 200
+    gate = r.json()
+    n = len(client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"])
+    assert gate["allowed"] is False and gate["n_distinct"] == n < 30 and gate["min_samples"] == 30
+    assert "V-SD-01" in {i["rule_id"] for i in gate["issues"]}
+    assert "discrete structural scenarios" in gate["recommendation"]
+    assert gate["diagnostic_label"].startswith("Diagnostic") and gate["crs"] == "KUAN-LOCAL-SYNTH"
+
+
+def test_timestamps_carry_the_utc_offset(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+    """ISO 8601 in UTC on every database backend (SQLite drops the offset on read; the API restores it)."""
+    ps = client.get(f"{P}/planning-scenarios/psc_demo_week").json()
+    assert ps["created_at"].endswith("+00:00") and ps["updated_at"].endswith("+00:00")
+    items = client.get(f"{P}/clusters/{CLU}/optimization-runs").json()["items"]
+    assert items and all(r["created_at"].endswith("+00:00") for r in items)
+    for b in client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"]:
+        assert b["created_at"].endswith("+00:00")

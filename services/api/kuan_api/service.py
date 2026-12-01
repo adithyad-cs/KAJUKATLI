@@ -7,6 +7,7 @@ import copy
 import hashlib
 import platform
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -30,6 +31,11 @@ from kuan_engine.fields import (
     synthetic_boreholes,
     terrain_and_layers,
 )
+from kuan_engine.geology import Borehole as GeoBorehole
+from kuan_engine.geology import BoreholeInterval as GeoInterval
+from kuan_engine.geology import interpolation_gate, validate_cluster_boreholes
+from kuan_engine.geology.boreholes import SOURCE_DATA_CLASS
+from kuan_engine.geology.density import RECOMMENDATION
 from kuan_engine.optimization.formulations import (
     FORMULATION_LABELS,
     Formulation,
@@ -40,10 +46,21 @@ from kuan_engine.optimization.formulations import (
     limiting_factors,
     solve_plan,
 )
+from kuan_engine.optimization.polyhedral import PolyhedralSetError, PolyhedralUncertainty
 from kuan_engine.synthetic.demo_cluster import demo_cluster
 from kuan_engine.validation import validate_bundle
 
-from .db import AuditEvent, Cluster, Database, FieldArtifact, OptimizationRun, PlanningScenario, utcnow
+from .db import (
+    AuditEvent,
+    Borehole,
+    BoreholeInterval,
+    Cluster,
+    Database,
+    FieldArtifact,
+    OptimizationRun,
+    PlanningScenario,
+    utcnow,
+)
 from .ids import new_id
 from .problems import Problem
 
@@ -78,6 +95,47 @@ def _f(v: Any) -> Any:
 
 def _fd(v: dict[str, Any]) -> dict[str, Any]:
     return cast(dict[str, Any], _f(v))
+
+
+def iso_utc(dt: datetime) -> str:
+    """ISO 8601 with an explicit UTC offset. Every timestamp is written in UTC (db.utcnow); SQLite returns it without
+    the offset, and a bare local-looking string would be read as local time by clients."""
+    return (dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)).isoformat()
+
+
+def options_json(options: PlanOptions) -> dict[str, Any]:
+    """JSON form of the plan options (P-POLY sets as plain lists) for results and manifests."""
+    o = dict(options.__dict__)
+    o["polyhedral"] = options.polyhedral.as_dict() if options.polyhedral is not None else None
+    return _fd(o)
+
+
+def _pairs(v: Any) -> tuple[tuple[str, float], ...]:
+    """(key, value) pairs from a mapping (requests) or a list of pairs (stored manifests)."""
+    items = v.items() if isinstance(v, dict) else (v or [])
+    return tuple((str(k), float(x)) for k, x in items)
+
+
+def options_from(o: dict[str, Any]) -> PlanOptions:
+    """Plan options from a request or a stored manifest (missing keys take the defaults, so M1 manifests still load)."""
+    poly = o.get("polyhedral")
+    return PlanOptions(
+        gamma=float(o.get("gamma", 2.0)),
+        fairness_cap=o.get("fairness_cap"),
+        kappa=float(o.get("kappa", 1.0)),
+        limit_offsets_m=_pairs(o.get("limit_offsets_m")),
+        polyhedral=PolyhedralUncertainty.from_dict(poly) if poly else None,
+        pumping_cost_weight=float(o.get("pumping_cost_weight", 0.0)),
+        pumping_cost=_pairs(o.get("pumping_cost")),
+    )
+
+
+def _poly_problem(exc: PolyhedralSetError) -> Problem:
+    return Problem(
+        "validation-error",
+        "The polyhedral uncertainty set was rejected before solving (it must be non-empty, bounded and well-formed)",
+        errors=[i.as_dict() for i in exc.issues],
+    )
 
 
 def software_versions() -> dict[str, str]:
@@ -259,8 +317,8 @@ class KuanService:
             "overrides": ps.overrides,
             "validation": ps.validation,
             "input_snapshot_hash": ps.input_snapshot_hash,
-            "created_at": ps.created_at.isoformat(),
-            "updated_at": ps.updated_at.isoformat(),
+            "created_at": iso_utc(ps.created_at),
+            "updated_at": iso_utc(ps.updated_at),
             "bundle": ps.bundle,
         }
 
@@ -333,7 +391,14 @@ class KuanService:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         problem, sets = bundle_to_problem(ps.bundle)
         opt_set = self._optimization_set(sets, scenario_set_id)
-        result = solve_plan(problem, formulation, opt_set, options)
+        try:
+            result = solve_plan(problem, formulation, opt_set, options)
+        except PolyhedralSetError as exc:
+            raise _poly_problem(exc) from exc
+        except ValueError as exc:  # e.g. pumping costs for unknown wells
+            raise Problem("validation-error", str(exc)) from exc
+        if result.poly is not None and result.poly.uncertainty is not None:
+            options = replace(options, polyhedral=result.poly.uncertainty)  # record the resolved sets for reruns
         evaluations: list[PlanEvaluation] = []
         if result.has_plan and result.q is not None:
             src = set(result.source_scenario_ids)
@@ -349,7 +414,7 @@ class KuanService:
             "planning_scenario_id": ps.id,
             "input_snapshot_hash": ps.input_snapshot_hash,
             "formulation": formulation,
-            "options": _f(options.__dict__),
+            "options": options_json(options),
             "response_scenario_set_ids": list(sets),
             "optimization_scenario_set_id": opt_set.set_id,
             "uncertainty_set": {
@@ -358,6 +423,7 @@ class KuanService:
                     "scn": "finite_scenarios",
                     "box": "box_from_scenarios",
                     "bud": "budgeted_from_scenarios",
+                    "poly": "polyhedral",
                     "fair": "finite_scenarios",
                 }[formulation],
                 "source_scenario_ids": result.source_scenario_ids,
@@ -411,7 +477,7 @@ class KuanService:
             "input_snapshot_hash": ps.input_snapshot_hash,
             "is_synthetic": synthetic,
             "data_class": "synthetic" if synthetic else "modelled",
-            "options": _f(options.__dict__),
+            "options": options_json(options),
             "scenario_set_id": opt_set.set_id,
             "scenario_set_name": opt_set.name,
             "boundary_statement": PHASE1_BOUNDARY,
@@ -428,7 +494,17 @@ class KuanService:
             "binding_rows": [],
             "fairness": None,
             "manifest_url": f"/api/v1/optimization-runs/{run_id}/manifest",
+            "polyhedral": None,
         }
+        if result.poly is not None and result.poly.uncertainty is not None:
+            out["polyhedral"] = {
+                "name": result.poly.uncertainty.name,
+                "source": result.poly.uncertainty.source,
+                "n_rows": {s.receptor_id: len(s.g) for s in result.poly.uncertainty.sets},
+                "max_sum_alpha_m_per_m3_per_week": result.poly.max_sum_alpha,
+                "worst_case_drawdown_m": result.poly.worst_case_drawdown_m,
+                "method": "LP strong duality; the worst case is re-checked from the primal side at the returned plan",
+            }
         if result.diagnostic is not None:
             out["diagnostic"] = {
                 "label": result.diagnostic.label,
@@ -526,7 +602,9 @@ class KuanService:
         fd: dict[str, float | None] = {}
         if formulation != "fair":
             for rec in problem.checkable_receptors:
-                fd[rec.receptor_id] = finite_difference_shadow_price(problem, formulation, opt_set, rec.receptor_id)
+                fd[rec.receptor_id] = finite_difference_shadow_price(
+                    problem, formulation, opt_set, rec.receptor_id, options=options
+                )
         out["shadow_prices"] = {
             "unit": "m3_usable_per_m_of_limit",
             "finite_difference_0_01m": fd or None,
@@ -554,13 +632,30 @@ class KuanService:
                     "Validate the planning scenario before running (blockers must be fixed)",
                     validation=report,
                 )
-            opts = body.get("options") or {}
-            options = PlanOptions(
-                gamma=float(opts.get("gamma", 2.0)),
-                fairness_cap=opts.get("fairness_cap"),
-                kappa=float(opts.get("kappa", 1.0)),
-                limit_offsets_m=tuple((k, float(v)) for k, v in (opts.get("limit_offsets_m") or {}).items()),
-            )
+            opts = dict(body.get("options") or {})
+            if opts.get("polyhedral_sets") and body["formulation"] != "poly":
+                raise Problem(
+                    "validation-error",
+                    "polyhedral_sets are only used by the polyhedral formulation (formulation = poly)",
+                    errors=[
+                        {
+                            "rule_id": "V-POLY-01",
+                            "severity": "blocker",
+                            "entity": "optimization_run",
+                            "entity_id": None,
+                            "field": "options.polyhedral_sets",
+                            "message": f"Formulation {body['formulation']} ignores polyhedral sets",
+                            "fix": "Use formulation poly or remove polyhedral_sets",
+                        }
+                    ],
+                )
+            if opts.get("polyhedral_sets"):
+                opts["polyhedral"] = {
+                    "name": "request polyhedra",
+                    "source": "explicit",
+                    "sets": opts["polyhedral_sets"],
+                }
+            options = options_from(opts)
             run_id = new_id("run")
             payload, manifest = self._solve_and_serialize(
                 run_id, ps, body["formulation"], options, body.get("scenario_set_id")
@@ -592,6 +687,185 @@ class KuanService:
         with self.db.session() as s:
             return self._run(s, run_id).result
 
+    # ------------------------------------------------------------------ Phase 2: boreholes
+    @staticmethod
+    def _geo(bh: Borehole, intervals: list[BoreholeInterval]) -> GeoBorehole:
+        return GeoBorehole(
+            borehole_id=bh.id,
+            name=bh.name,
+            x=bh.x,
+            y=bh.y,
+            crs=bh.crs,
+            ground_elevation_m=bh.ground_elevation_m,
+            vertical_datum=bh.vertical_datum,
+            total_depth_m=bh.total_depth_m,
+            intervals=tuple(
+                GeoInterval(
+                    from_depth_m=iv.from_depth_m,
+                    to_depth_m=iv.to_depth_m,
+                    lithology_code=iv.lithology_code,
+                    source_type=cast(Any, iv.source_type),
+                    confidence=iv.confidence,
+                    weathering_class=iv.weathering_class,
+                    fracture_observed=iv.fracture_observed,
+                    water_strike_depth_m=iv.water_strike_depth_m,
+                    interpreter_id=iv.interpreter_id,
+                )
+                for iv in sorted(intervals, key=lambda r: r.seq)
+            ),
+        )
+
+    @staticmethod
+    def _bh_out(bh: Borehole, intervals: list[BoreholeInterval]) -> dict[str, Any]:
+        return _fd(
+            {
+                "borehole_id": bh.id,
+                "cluster_id": bh.cluster_id,
+                "name": bh.name,
+                "x": bh.x,
+                "y": bh.y,
+                "crs": bh.crs,
+                "ground_elevation_m": bh.ground_elevation_m,
+                "vertical_datum": bh.vertical_datum,
+                "total_depth_m": bh.total_depth_m,
+                "data_class": bh.data_class,
+                "depth_reference": "m below ground level, borehole assumed vertical",
+                "warnings": bh.warnings,
+                "intervals": [
+                    {
+                        "seq": iv.seq,
+                        "from_depth_m": iv.from_depth_m,
+                        "to_depth_m": iv.to_depth_m,
+                        "lithology_code": iv.lithology_code,
+                        "weathering_class": iv.weathering_class,
+                        "fracture_observed": iv.fracture_observed,
+                        "water_strike_depth_m": iv.water_strike_depth_m,
+                        "source_type": iv.source_type,
+                        "data_class": SOURCE_DATA_CLASS.get(iv.source_type, iv.source_type),
+                        "confidence": iv.confidence,
+                        "interpreter_id": iv.interpreter_id,
+                    }
+                    for iv in sorted(intervals, key=lambda r: r.seq)
+                ],
+                "created_at": iso_utc(bh.created_at) if bh.created_at else None,
+            }
+        )
+
+    def _cluster_boreholes(self, s: Session, cluster_id: str) -> list[tuple[Borehole, list[BoreholeInterval]]]:
+        rows = s.scalars(select(Borehole).where(Borehole.cluster_id == cluster_id).order_by(Borehole.created_at)).all()
+        out = []
+        for bh in rows:
+            ivs = list(s.scalars(select(BoreholeInterval).where(BoreholeInterval.borehole_id == bh.id)).all())
+            out.append((bh, ivs))
+        return out
+
+    def create_borehole(self, cluster_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Validate against the cluster CRS and the existing boreholes; store nothing if any blocker is found."""
+        with self.db.session() as s:
+            cluster = self._cluster(s, cluster_id)
+            bid = new_id("bh")
+            geo = GeoBorehole(
+                borehole_id=bid,
+                name=body["name"],
+                x=float(body["x"]),
+                y=float(body["y"]),
+                crs=body.get("crs") or "",
+                ground_elevation_m=body.get("ground_elevation_m"),
+                vertical_datum=body.get("vertical_datum"),
+                total_depth_m=body.get("total_depth_m"),
+                intervals=tuple(GeoInterval(**iv) for iv in body.get("intervals") or []),
+            )
+            existing = [self._geo(b, ivs) for b, ivs in self._cluster_boreholes(s, cluster_id)]
+            issues = [
+                i for i in validate_cluster_boreholes([*existing, geo], cluster.crs) if i.entity_id in (bid, None)
+            ]
+            blockers = [i.as_dict() for i in issues if i.severity == "blocker"]
+            warnings = [i.as_dict() for i in issues if i.severity != "blocker"]
+            if blockers:
+                raise Problem(
+                    "validation-error",
+                    "The borehole failed validation; nothing was stored",
+                    errors=blockers,
+                    warnings=warnings,
+                )
+            classes = {SOURCE_DATA_CLASS[iv.source_type] for iv in geo.intervals}
+            bh = Borehole(
+                id=bid,
+                cluster_id=cluster_id,
+                name=geo.name,
+                x=geo.x,
+                y=geo.y,
+                crs=geo.crs,
+                ground_elevation_m=geo.ground_elevation_m,
+                vertical_datum=geo.vertical_datum,
+                total_depth_m=geo.total_depth_m,
+                data_class=classes.pop() if len(classes) == 1 else "mixed",
+                warnings=warnings,
+            )
+            s.add(bh)
+            s.flush()
+            ivs = []
+            for k, iv in enumerate(geo.intervals):
+                row = BoreholeInterval(
+                    id=new_id("bhi"),
+                    borehole_id=bid,
+                    seq=k,
+                    from_depth_m=iv.from_depth_m,
+                    to_depth_m=iv.to_depth_m,
+                    lithology_code=iv.lithology_code,
+                    weathering_class=iv.weathering_class,
+                    fracture_observed=iv.fracture_observed,
+                    water_strike_depth_m=iv.water_strike_depth_m,
+                    source_type=iv.source_type,
+                    confidence=iv.confidence,
+                    interpreter_id=iv.interpreter_id,
+                )
+                s.add(row)
+                ivs.append(row)
+            self._audit(s, "borehole_created", bid, f"{len(ivs)} intervals, {bh.data_class}")
+            return self._bh_out(bh, ivs)
+
+    def list_boreholes(self, cluster_id: str) -> list[dict[str, Any]]:
+        with self.db.session() as s:
+            self._cluster(s, cluster_id)
+            return [self._bh_out(b, ivs) for b, ivs in self._cluster_boreholes(s, cluster_id)]
+
+    def get_borehole(self, borehole_id: str) -> dict[str, Any]:
+        with self.db.session() as s:
+            bh = s.get(Borehole, borehole_id)
+            if bh is None:
+                raise Problem("not-found", f"Borehole {borehole_id} not found")
+            ivs = list(s.scalars(select(BoreholeInterval).where(BoreholeInterval.borehole_id == bh.id)).all())
+            return self._bh_out(bh, ivs)
+
+    def interpolation_readiness(self, cluster_id: str) -> dict[str, Any]:
+        """Sample-density gate over the cluster's borehole locations; the mapped area is the hull of wells and receptors."""
+        with self.db.session() as s:
+            cluster = self._cluster(s, cluster_id)
+            pts = [(b.x, b.y) for b, _ in self._cluster_boreholes(s, cluster_id)]
+            problem, _ = bundle_to_problem(cluster.base_bundle)
+            domain = [(w.x_m, w.y_m) for w in problem.wells] + [(r.x_m, r.y_m) for r in problem.receptors]
+            gate = interpolation_gate(np.array(pts, dtype=float).reshape(-1, 2), np.array(domain, dtype=float))
+            out = gate.as_dict()
+            if cluster.crs == "EPSG:4326":
+                out["allowed"] = False
+                out["recommendation"] = RECOMMENDATION
+                out["diagnostic_label"] = "Diagnostic — interpolation blocked"
+                out["issues"].append(
+                    {
+                        "rule_id": "V-SD-04",
+                        "severity": "blocker",
+                        "entity": "interpolation",
+                        "entity_id": cluster_id,
+                        "field": "crs",
+                        "message": "Geographic CRS: distances in degrees are not valid variogram lags",
+                        "fix": "Use a projected CRS (for example EPSG:32643)",
+                    }
+                )
+            out["cluster_id"] = cluster_id
+            out["crs"] = cluster.crs
+            return _fd(out)
+
     def list_runs(self, cluster_id: str) -> list[dict[str, Any]]:
         with self.db.session() as s:
             rows = s.scalars(
@@ -606,7 +880,7 @@ class KuanService:
                     "formulation": r.formulation,
                     "solver_status": r.solver_status,
                     "planning_scenario_id": r.planning_scenario_id,
-                    "created_at": r.created_at.isoformat(),
+                    "created_at": iso_utc(r.created_at),
                     "fulfilment_pct": (r.result.get("metrics") or {}).get("fulfilment_pct"),
                     "input_snapshot_hash": r.input_snapshot_hash,
                 }
@@ -624,13 +898,7 @@ class KuanService:
             ps = self._ps(s, run.planning_scenario_id)
             if sha256_hex(ps.bundle) != run.input_snapshot_hash:
                 raise Problem("conflict", "The planning bundle no longer matches the run's input hash")
-            o = run.manifest["options"]
-            options = PlanOptions(
-                gamma=o["gamma"],
-                fairness_cap=o["fairness_cap"],
-                kappa=o["kappa"],
-                limit_offsets_m=tuple(tuple(x) for x in o["limit_offsets_m"]),
-            )
+            options = options_from(run.manifest["options"])
             payload, manifest = self._solve_and_serialize(
                 "rerun",
                 ps,
@@ -983,7 +1251,7 @@ class KuanService:
                     "event_type": a.event_type,
                     "subject_id": a.subject_id,
                     "detail": a.detail,
-                    "created_at": a.created_at.isoformat(),
+                    "created_at": iso_utc(a.created_at),
                 }
                 for a in rows
             ]

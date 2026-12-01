@@ -1,7 +1,7 @@
 // Types mirroring the M1 API responses (services/api/kuan_api). Field names keep the unit suffixes.
 
 export type DataClass = "measured" | "interpreted" | "modelled" | "simulated" | "synthetic" | "conceptual";
-export type Formulation = "det" | "scn" | "box" | "bud" | "fair";
+export type Formulation = "det" | "scn" | "box" | "bud" | "poly" | "fair";
 export type SolverStatus =
   | "optimal"
   | "feasible"

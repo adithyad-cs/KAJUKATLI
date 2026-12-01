@@ -46,7 +46,7 @@ def explain(
         if result.diagnostic:
             for rel in result.diagnostic.relaxations[:3]:
                 rid = rel.get("receptor_id")
-                if rel["row_kind"] in {"drawdown_limit", "budget_drawdown"} and rid:
+                if rel["row_kind"] in {"drawdown_limit", "budget_drawdown", "poly_drawdown"} and rid:
                     out.append(
                         {
                             "kind": "diagnostic",
@@ -84,6 +84,8 @@ def explain(
         where = (
             "the nominal scenario"
             if result.formulation == "det"
+            else f"the worst case of the polyhedral uncertainty set ({sid})"
+            if row.kind == "poly_drawdown"
             else (
                 f"scenario {scen.label}"
                 if scen

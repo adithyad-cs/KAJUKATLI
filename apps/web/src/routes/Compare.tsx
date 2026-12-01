@@ -21,7 +21,7 @@ const METRICS: [string, (r: CmpRun) => string][] = [
   ["Max normalized shortage", (r) => fmt(r.metrics?.max_normalized_shortage, 3)],
   ["Price of robustness", (r) => (r.metrics?.price_of_robustness_pct == null ? "reference" : pct(r.metrics.price_of_robustness_pct))],
 ];
-const SHORT: Record<Formulation, string> = { det: "Deterministic", scn: "Scenario-robust", box: "Box-robust", bud: "Budgeted Γ=2", fair: "Fair robust" };
+const SHORT: Record<Formulation, string> = { det: "Deterministic", scn: "Scenario-robust", box: "Box-robust", bud: "Budgeted Γ=2", poly: "Polyhedral-robust", fair: "Fair robust" };
 
 export default function Compare() {
   const psId = useWorkspace((s) => s.planningScenarioId);
