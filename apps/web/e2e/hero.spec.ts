@@ -158,7 +158,7 @@ test.describe("desktop", () => {
     await page.goto("/?quality=low");
     for (let round = 0; round < 3; round++) {
       await expect(page.locator("[role=application]")).toHaveAttribute("data-ready", "1", { timeout: 120_000 });
-      await expect(page.locator("canvas")).toHaveCount(1);
+      await expect(page.locator("canvas")).toHaveCount(1, { timeout: 20_000 }); // software WebGL can be slow to re-mount
       await page.getByRole("link", { name: "Enter KUAN" }).click();
       await page.waitForURL("**/app/overview", { timeout: 20_000 });
       await expect(page.locator("canvas")).toHaveCount(0);
@@ -175,7 +175,7 @@ test.describe("desktop", () => {
       await page.goBack();
     }
     await expect(page.locator("[role=application]")).toHaveAttribute("data-ready", "1", { timeout: 120_000 });
-    await expect(page.locator("canvas")).toHaveCount(1);
+    await expect(page.locator("canvas")).toHaveCount(1, { timeout: 20_000 });
     const counts = await gl();
     // Includes the capability probes and React StrictMode's development double-mounts. Every context except the live
     // hero (hero mounts, probes, the VTK.js workspace) must have been released.

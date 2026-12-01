@@ -398,6 +398,7 @@ Done on 2026-12-01 before the first documentation commit; the method and counts 
 | A negative zero ("-0.0") in the shadow-price display | Values that round to zero are shown as 0 |
 | Compare requests depended on the order plans were ticked (offline snapshot misses) | Plans are kept in canonical order |
 | The ambient e2e check failed when the clip looped during its wait | Elapsed playback measured modulo the clip length |
+| The WebGL round-trip e2e test waited only Playwright's default 5 s for the hero canvas to re-mount; it flaked once in a full run on `main` with software WebGL (it passed 3/3 alone) | Both canvas re-appearance assertions wait up to 20 s |
 
 ### 10.6 Known limitations (in addition to §9.6)
 
