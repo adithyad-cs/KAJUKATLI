@@ -30,7 +30,12 @@ test.describe("ambient background", () => {
     expect(video).toMatchObject({ muted: true, loop: true, inline: true, sameOrigin: true, pe: "none", z: "-10" });
     expect(video.src).toMatch(/^\/media\/ambient\/kuan-ambient-aquifer-1080p\.(webm|mp4)$/);
     await page.waitForTimeout(1500);
-    expect(await page.evaluate(() => document.querySelector<HTMLVideoElement>("[data-ambient] video")!.currentTime)).toBeGreaterThan(video.t0);
+    // playback advanced; measured modulo the clip length because the loop can wrap during the wait
+    const { t1, d } = await page.evaluate(() => {
+      const v = document.querySelector<HTMLVideoElement>("[data-ambient] video")!;
+      return { t1: v.currentTime, d: v.duration };
+    });
+    expect((t1 - video.t0 + d) % d).toBeGreaterThan(0.5);
     // the 3D canvas, not the background, receives the pointer over the aquifer block
     const hit = await page.evaluate(() => {
       const c = document.querySelector("[role=application] canvas")!.getBoundingClientRect();

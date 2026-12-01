@@ -10,6 +10,11 @@ describe("number formatting (DESIGN_SYSTEM §3)", () => {
     expect(metres(0.5)).toBe("0.50 m");
     expect(pct(73.5882)).toBe("73.59 %");
   });
+  it("never shows a negative zero", () => {
+    expect(fmt(-1e-12, 1)).toBe("0.0");
+    expect(fmt(-0.04, 1)).toBe("0.0");
+    expect(fmt(-0.06, 1)).toBe("-0.1");
+  });
   it("never invents a value for missing data", () => {
     expect(fmt(null)).toBe("–");
     expect(fmt(Number.NaN)).toBe("–");

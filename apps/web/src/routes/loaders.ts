@@ -7,3 +7,4 @@ export const loadScenarios = retryable(() => import("./Scenarios"));
 export const loadOptimization = retryable(() => import("./Optimization"));
 export const loadCompare = retryable(() => import("./Compare"));
 export const loadAquifer = retryable(() => import("./Aquifer"));
+export const loadEvidence = retryable(() => import("./Evidence"));

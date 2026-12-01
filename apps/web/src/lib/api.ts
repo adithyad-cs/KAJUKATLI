@@ -3,6 +3,7 @@
 //  * snapshot: precomputed responses of the real engine, exported by scripts/export_snapshot.py (demo fallback).
 // No result is ever computed or invented in the browser.
 import type {
+  BoreholeOut,
   Cluster,
   FieldManifest,
   Formulation,
@@ -12,6 +13,8 @@ import type {
   SceneManifest,
   ScenarioSetDetail,
   SweepPoint,
+  InterpolationGate,
+  VoiResult,
 } from "./types";
 
 export const DATA_MODE: "live" | "snapshot" = import.meta.env.VITE_DATA_MODE === "snapshot" ? "snapshot" : "live";
@@ -39,6 +42,7 @@ interface SnapshotIndex {
   entries: Record<string, string>;
   runs: Record<string, string>;
   sweeps: Record<string, string>;
+  voi?: Record<string, string>;
   binary: Record<string, string>;
 }
 
@@ -70,6 +74,11 @@ async function snapshotRequest<T>(method: string, path: string, body?: unknown):
     const b = body as { planning_scenario_id?: string; formulation?: string; options?: Record<string, unknown> };
     const defaultOpts = !b.options || Object.keys(b.options).length === 0 || JSON.stringify(b.options) === JSON.stringify({ gamma: 2, fairness_cap: null, kappa: 1, limit_offsets_m: {} });
     if (b.planning_scenario_id === DEMO_PLANNING_ID && defaultOpts) file = idx.runs[b.formulation ?? ""];
+  }
+  if (!file && method === "POST" && path.endsWith("/voi")) {
+    // only the default analysis (no body or an empty one) was precomputed for the snapshot
+    const isDefault = body === undefined || (typeof body === "object" && body !== null && Object.keys(body).length === 0);
+    if (isDefault) file = idx.voi?.[path.split("/")[4] ?? ""];
   }
   if (!file && method === "POST" && path.endsWith("/sweeps")) {
     const runId = path.split("/")[4];
@@ -153,5 +162,8 @@ export const api = {
       `/api/v1/comparisons?run_ids=${runIds.join(",")}`,
     ),
   field: (id: string) => request<FieldManifest>("GET", `/api/v1/fields/${id}`),
+  boreholes: (clusterId: string) =>
+    request<{ items: BoreholeOut[]; interpolation_gate: InterpolationGate }>("GET", `/api/v1/clusters/${clusterId}/boreholes`),
+  voi: (runId: string) => request<VoiResult>("POST", `/api/v1/optimization-runs/${runId}/voi`, {}),
   reportUrl: (runId: string) => `${BASE}/api/v1/optimization-runs/${runId}/report`,
 };

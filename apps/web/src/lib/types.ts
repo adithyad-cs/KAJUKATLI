@@ -1,7 +1,7 @@
 // Types mirroring the M1 API responses (services/api/kuan_api). Field names keep the unit suffixes.
 
 export type DataClass = "measured" | "interpreted" | "modelled" | "simulated" | "synthetic" | "conceptual";
-export type Formulation = "det" | "scn" | "box" | "bud" | "fair";
+export type Formulation = "det" | "scn" | "box" | "bud" | "poly" | "fair";
 export type SolverStatus =
   | "optimal"
   | "feasible"
@@ -225,6 +225,167 @@ export interface Run {
   } | null;
   fairness: { tau_star: number; rule: string } | null;
   manifest_url: string;
+  /** P-POLY only: resolved uncertainty sets, primal worst case and the vertex check at the returned plan. */
+  polyhedral?: PolyhedralSummary | null;
+}
+
+export interface VertexCheck {
+  status: "verified" | "violated" | "not_enumerated";
+  n_vertices?: number;
+  max_drawdown_m?: number | null;
+  limit_m?: number;
+  exceeding_vertices?: number;
+  reason?: string;
+}
+
+export interface PolyhedralSummary {
+  name: string;
+  source: "explicit" | "ensemble_box" | "ensemble_box_pairs";
+  n_rows: Record<string, number>;
+  max_sum_alpha_m_per_m3_per_week: Record<string, number>;
+  worst_case_drawdown_m: Record<string, number>;
+  method: string;
+  vertex_check: Record<string, VertexCheck> | null;
+}
+
+export type SourceType = "observed" | "interpreted" | "synthetic";
+
+export interface BoreholeIntervalOut {
+  seq: number;
+  from_depth_m: number;
+  to_depth_m: number;
+  lithology_code: string;
+  lithology_name: string | null;
+  weathering_class: string | null;
+  weathering_name: string | null;
+  fracture_observed: boolean | null;
+  water_strike_depth_m: number | null;
+  source_type: SourceType;
+  data_class: DataClass;
+  confidence: number;
+  confidence_basis: string | null;
+  interpreter_id: string | null;
+}
+
+export interface ValidationIssueOut {
+  rule_id: string;
+  severity: "blocker" | "warning" | "info";
+  entity: string;
+  entity_id: string | null;
+  field: string | null;
+  message: string;
+  fix: string;
+}
+
+export interface BoreholeOut {
+  borehole_id: string;
+  cluster_id: string;
+  name: string;
+  x: number;
+  y: number;
+  crs: string;
+  ground_elevation_m: number | null;
+  vertical_datum: string | null;
+  total_depth_m: number | null;
+  data_class: DataClass | "mixed";
+  depth_reference: string;
+  provenance: { source_types: Record<SourceType, number>; reprojected: boolean };
+  warnings: ValidationIssueOut[];
+  intervals: BoreholeIntervalOut[];
+  created_at: string | null;
+}
+
+export interface InterpolationGate {
+  allowed: boolean;
+  status: "allowed" | "blocked";
+  n_samples: number;
+  n_distinct: number;
+  min_samples: number;
+  collinearity_ratio: number | null;
+  min_collinearity_ratio: number;
+  coverage_fraction: number | null;
+  min_coverage: number;
+  issues: ValidationIssueOut[];
+  recommendation: string | null;
+  diagnostic_label: string | null;
+  cluster_id: string;
+  crs: string;
+  sample_source_types: SourceType[];
+}
+
+export interface VoiAction {
+  action_id: string;
+  kind: "pumping_test" | "observation_period";
+  kind_label: string;
+  label: string;
+  well_id: string | null;
+  receptor_id: string | null;
+  sigma_m: number;
+  cost: number | null;
+  cost_unit: string | null;
+  feasible: boolean;
+  origin: "user" | "documented" | "generated";
+  addresses: string;
+  status: "assessed" | "not_feasible" | "not_assessable";
+  reason: string | null;
+  rank: number | null;
+  evsi_m3eq_per_week: number | null;
+  evsi_standard_error_m3eq: number | null;
+  evsi_m3eq_over_horizon: number | null;
+  evsi_fraction_of_evpi: number | null;
+  expected_loss_after_m3eq: number | null;
+  shortage_reduction_m3_per_week: number | null;
+  fulfilment_after_pct: number | null;
+  fulfilment_gain_pct_points: number | null;
+  expected_exceedance_after_m: number | null;
+  exceedance_outcome_share: number | null;
+  mean_credible_subset_size: number | null;
+  predicted_range_m: [number, number] | null;
+  signal_to_noise: number | null;
+  max_usable_supply_gain_m3_per_week: number | null;
+  evsi_per_cost_unit: number | null;
+  net_value: number | null;
+  net_value_unit: string | null;
+  explanation: string;
+  what_would_change: string;
+}
+
+export interface VoiResult {
+  status: "assessed" | "not_assessable";
+  reason: string | null;
+  method: {
+    name: string;
+    decision_rule: string;
+    loss: string;
+    rho_m3eq_per_m: number;
+    lr_keep: number;
+    n_noise: number;
+    seed: number;
+    decision_horizon_weeks: number;
+    prior: "equal" | "explicit";
+    prior_rationale: string | null;
+  };
+  n_scenarios: number;
+  prior: {
+    expected_loss_m3eq_per_week: number | null;
+    expected_shortage_m3_per_week: number | null;
+    fulfilment_pct: number | null;
+    expected_exceedance_m: number | null;
+  };
+  evpi_m3eq_per_week: number | null;
+  actions: VoiAction[];
+  recommendation: { action_id: string | null; label: string | null; text: string; review_status: string } | null;
+  review_status: string;
+  data_class: DataClass;
+  provenance: "derived";
+  assumptions: string[];
+  limitations: string[];
+  run_id: string;
+  base_run_formulation: Formulation;
+  base_run_note: string | null;
+  analysis_hash: string;
+  computed_at: string;
+  is_synthetic: boolean;
 }
 
 export interface SweepPoint {

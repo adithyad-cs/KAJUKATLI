@@ -65,16 +65,39 @@ def run_migrations(url: str) -> None:
 # ------------------------------------------------------------------------------------------------ request models
 
 
+class PolyhedralSetIn(BaseModel):
+    """P-POLY: U_j = {α ≥ 0 : D α ≤ g} for one receptor; one column of D per well id."""
+
+    receptor_id: str = Field(..., max_length=40)
+    well_ids: list[str] = Field(..., min_length=1, max_length=200)
+    d: list[list[float]] = Field(..., min_length=1, max_length=5000, description="D (rows × wells), dimensionless")
+    g: list[float] = Field(..., min_length=1, max_length=5000, description="g in m per (m³/week)")
+    unit: str = Field("m_per_m3_per_week", max_length=40)
+    label: str = Field("", max_length=200)
+    row_labels: list[str] = Field(default_factory=list, max_length=5000)
+
+
 class PlanOptionsIn(BaseModel):
     gamma: float = Field(2.0, ge=0, le=50, description="P-BUD budget Γ per receptor")
     fairness_cap: float | None = Field(None, ge=0, le=1, description="F4 cap on normalized shortage τ_cap")
     kappa: float = Field(1.0, ge=0, le=3, description="Bound-width multiplier around the nominal scenario")
     limit_offsets_m: dict[str, float] = Field(default_factory=dict, description="What-if Δ to protected limits (m)")
+    polyhedral_sets: list[PolyhedralSetIn] | None = Field(
+        None,
+        max_length=200,
+        description="P-POLY polyhedra, one per checkable receptor; omitted = ensemble box + pairwise caps",
+    )
+    pumping_cost_weight: float = Field(
+        0.0, ge=0, le=1000, description="λ of the optional cost tie-breaker λ Σ c_i q_i (0 = off)"
+    )
+    pumping_cost: dict[str, float] = Field(
+        default_factory=dict, description="c_i per well id (relative cost per m³; default 1)"
+    )
 
 
 class RunIn(BaseModel):
     planning_scenario_id: str
-    formulation: Literal["det", "scn", "box", "bud", "fair"]
+    formulation: Literal["det", "scn", "box", "bud", "poly", "fair"]
     scenario_set_id: str | None = None
     options: PlanOptionsIn = Field(default_factory=PlanOptionsIn)
 
@@ -93,6 +116,78 @@ class SweepIn(BaseModel):
     kind: Literal["fairness_frontier", "kappa", "limit"]
     values: list[float | Literal["tau_star"]] = Field(..., min_length=1, max_length=40)
     receptor_id: str | None = None
+
+
+class BoreholeIntervalIn(BaseModel):
+    from_depth_m: float = Field(..., description="m below ground level")
+    to_depth_m: float = Field(..., description="m below ground level")
+    lithology_code: str = Field(..., max_length=16)
+    weathering_class: str | None = Field(None, max_length=4)
+    fracture_observed: bool | None = None
+    water_strike_depth_m: float | None = None
+    source_type: str = Field(..., max_length=12, description="observed | interpreted | synthetic")
+    confidence: float = Field(..., description="0–1")
+    interpreter_id: str | None = Field(
+        None, max_length=64, description="pseudonymous; required for interpreted intervals"
+    )
+
+
+class BoreholeIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    x: float = Field(..., description="original coordinate in `crs` (never reprojected)")
+    y: float
+    crs: str | None = Field(None, max_length=64, description="EPSG:<code>; KUAN-LOCAL-SYNTH only for synthetic records")
+    ground_elevation_m: float | None = None
+    vertical_datum: str | None = Field(None, max_length=32)
+    total_depth_m: float | None = None
+    intervals: list[BoreholeIntervalIn] = Field(default_factory=list, max_length=500)
+
+
+class ClusterIn(BaseModel):
+    """A non-synthetic cluster frame. The CRS and vertical datum are stored as given; nothing is reprojected."""
+
+    name: str = Field(..., min_length=1, max_length=200)
+    crs: str | None = Field(
+        None, max_length=64, description="EPSG:<code> (supported: EPSG:4326, EPSG:32643, EPSG:32644); required"
+    )
+    vertical_datum: str | None = Field(
+        None, max_length=32, description="EGM2008 | EGM96 | MSL_SOI | WGS84_ELLIPSOID; required"
+    )
+
+
+class VoiCandidateIn(BaseModel):
+    action_id: str = Field(..., pattern=r"^[A-Za-z0-9_.-]{1,40}$")
+    kind: str = Field(..., max_length=32, description="pumping_test | observation_period")
+    label: str = Field("", max_length=200)
+    well_id: str | None = Field(None, max_length=40, description="pumping_test: pumped well")
+    receptor_id: str = Field(..., max_length=40, description="observed receptor")
+    rate_m3_per_day: float = Field(100.0, gt=0, le=10_000)
+    duration_days: float = Field(1.0, gt=0, le=60)
+    pumping_m3_per_week: dict[str, float] | None = Field(
+        None, description="observation_period: monitored pumping (omitted = the current robust plan)"
+    )
+    sigma_m: float = Field(0.02, gt=0, le=10, description="observation error (m)")
+    cost: float | None = Field(None, ge=0, description="user-entered cost (KUAN does not invent prices)")
+    cost_unit: str | None = Field(None, max_length=20)
+    feasible: bool = True
+    infeasible_reason: str | None = Field(None, max_length=300)
+    addresses: str = Field("", max_length=300)
+
+
+class VoiIn(BaseModel):
+    candidates: list[VoiCandidateIn] | None = Field(
+        None, max_length=12, description="omitted = documented demo candidates (if any) + generated candidates"
+    )
+    include_generated: bool | None = Field(None, description="add binding-constraint candidates (default: if omitted)")
+    rho_m3eq_per_m: float = Field(10_000.0, ge=0, le=1e7, description="stakeholder penalty per metre of exceedance")
+    lr_keep: float = Field(0.05, gt=0, le=1, description="likelihood-ratio bound κ of the credible subset")
+    n_noise: int = Field(200, ge=10, le=1000, description="noise draws per true scenario")
+    seed: int = Field(20261129, ge=0, le=2**32 - 1)
+    decision_horizon_weeks: float = Field(1.0, gt=0, le=52)
+    prior_weights: dict[str, float] | None = Field(None, description="explicit prior weights per scenario id")
+    prior_rationale: str | None = Field(None, max_length=500)
+    value_per_m3eq: float | None = Field(None, ge=0, description="agreed conversion of 1 m³-eq into the cost unit")
+    value_unit: str | None = Field(None, max_length=20)
 
 
 class FieldIn(BaseModel):
@@ -141,7 +236,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def request_context(request: Request, call_next: Any) -> Response:
         request.state.request_id = request.headers.get("X-Request-ID") or new_id("req")
         started = time.perf_counter()
-        if request.method == "POST" and request.url.path == "/api/v1/optimization-runs":
+        path = request.url.path
+        if request.method == "POST" and (
+            path == "/api/v1/optimization-runs"
+            or (path.startswith("/api/v1/optimization-runs/") and path.endswith("/voi"))
+        ):
             ip = request.client.host if request.client else "unknown"
             window = buckets[ip]
             now = time.monotonic()
@@ -191,7 +290,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "model_version": MODEL_VERSION,
             "software": software_versions(),
             "modflow6": None,
-            "schema_revision": "0001_m1_initial",
+            "schema_revision": "0003_m2_cluster_frame",
             "environment": settings.kuan_env,
             "database": db.engine.dialect.name,
             "job_executor": settings.job_executor,
@@ -208,6 +307,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         out = service.seed_demo()
         response.status_code = 201 if out["created"] else 200
         return out
+
+    @app.post(f"{p}/clusters", tags=["clusters"], status_code=201)
+    def cluster_create(body: ClusterIn) -> dict[str, Any]:
+        return service.create_cluster(body.model_dump())
 
     @app.get(f"{p}/clusters", tags=["clusters"])
     def clusters() -> dict[str, Any]:
@@ -281,6 +384,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def run_rerun(run_id: str) -> dict[str, Any]:
         return service.rerun(run_id)
 
+    @app.post(f"{p}/optimization-runs/{{run_id}}/voi", tags=["voi"])
+    def run_voi(run_id: str, body: VoiIn | None = None) -> dict[str, Any]:
+        payload = (body or VoiIn()).model_dump()
+        if body is not None and body.candidates is not None:
+            payload["candidates"] = [c.model_dump() for c in body.candidates]
+        return service.run_voi(run_id, payload)
+
     @app.post(f"{p}/optimization-runs/{{run_id}}/sweeps", tags=["optimization"])
     def run_sweep(run_id: str, body: SweepIn) -> dict[str, Any]:
         return service.sweep(run_id, body.kind, list(body.values), body.receptor_id)
@@ -335,6 +445,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             media_type="application/xml",
             headers={"Content-Disposition": f'attachment; filename="{field_id}.vti"'},
         )
+
+    # ---------------------------------------------------------------- Phase 2: boreholes and interpolation readiness
+    @app.post(f"{p}/clusters/{{cluster_id}}/boreholes", tags=["geology"], status_code=201)
+    def borehole_create(cluster_id: str, body: BoreholeIn) -> dict[str, Any]:
+        return service.create_borehole(cluster_id, body.model_dump())
+
+    @app.get(f"{p}/clusters/{{cluster_id}}/boreholes", tags=["geology"])
+    def borehole_list(cluster_id: str) -> dict[str, Any]:
+        return {**service.list_boreholes(cluster_id), "next_cursor": None}
+
+    @app.get(f"{p}/boreholes/{{borehole_id}}", tags=["geology"])
+    def borehole_get(borehole_id: str) -> dict[str, Any]:
+        return service.get_borehole(borehole_id)
+
+    @app.get(f"{p}/clusters/{{cluster_id}}/interpolation-readiness", tags=["geology"])
+    def interpolation_readiness(cluster_id: str) -> dict[str, Any]:
+        return service.interpolation_readiness(cluster_id)
 
     @app.get(f"{p}/audit-events", tags=["platform"])
     def audit(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:

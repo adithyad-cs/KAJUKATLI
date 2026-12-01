@@ -24,7 +24,7 @@ const LAYERS: { id: LayerId; label: string; cls: DataClass }[] = [
   { id: "water-strikes", label: "Water strikes", cls: "synthetic" },
   { id: "receptors", label: "Protected receptors", cls: "synthetic" },
 ];
-const NAMES: Record<Formulation, string> = { det: "Deterministic", scn: "Scenario-robust", box: "Box-robust", bud: "Budgeted", fair: "Fair robust" };
+const NAMES: Record<Formulation, string> = { det: "Deterministic", scn: "Scenario-robust", box: "Box-robust", bud: "Budgeted", poly: "Polyhedral-robust", fair: "Fair robust" };
 
 function NumberSlider({ label, unit, min, max, step, value, onChange }: { label: string; unit: string; min: number; max: number; step: number; value: number; onChange: (v: number) => void }) {
   return (

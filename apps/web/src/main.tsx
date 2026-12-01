@@ -9,7 +9,7 @@ import { createBrowserRouter, Link, redirect, RouterProvider } from "react-route
 import { AppShell } from "./app/AppShell";
 import { lazyScreen, RouteErrorPage } from "./app/RouteBoundary";
 import Landing from "./routes/Landing";
-import { loadAquifer, loadCompare, loadOptimization, loadOverview, loadScenarios } from "./routes/loaders";
+import { loadAquifer, loadCompare, loadEvidence, loadOptimization, loadOverview, loadScenarios } from "./routes/loaders";
 
 // Each screen has its own error boundary with a Retry that re-requests a failed chunk (app/RouteBoundary.tsx).
 const Overview = lazyScreen(loadOverview);
@@ -17,6 +17,7 @@ const Scenarios = lazyScreen(loadScenarios);
 const Optimization = lazyScreen(loadOptimization);
 const Compare = lazyScreen(loadCompare);
 const Aquifer = lazyScreen(loadAquifer);
+const Evidence = lazyScreen(loadEvidence);
 
 function NotFound() {
   return (
@@ -43,6 +44,7 @@ const router = createBrowserRouter([
       { path: "optimization", element: <Optimization /> },
       { path: "compare", element: <Compare /> },
       { path: "aquifer", element: <Aquifer /> },
+      { path: "evidence", element: <Evidence /> },
       { path: "*", element: <NotFound /> },
     ],
   },

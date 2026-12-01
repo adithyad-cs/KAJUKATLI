@@ -2,8 +2,10 @@
 import * as Plot from "@observablehq/plot";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router";
 
 import { PlotFigure } from "../components/PlotFigure";
+import { PolyVerification } from "../features/optimization/PolyVerification";
 import { Button, Callout, ErrorState, Metric, Panel, Skeleton, StatusChip, Td, Th } from "../components/ui";
 import { api, DATA_MODE } from "../lib/api";
 import { EVAL_LABEL, fmt, LIMITED_BY, m3w, metres, pct } from "../lib/format";
@@ -16,6 +18,7 @@ const FORMULATIONS: { id: Formulation; name: string; text: string }[] = [
   { id: "scn", name: "Scenario-robust", text: "Every documented scenario must respect the protected limits (default)." },
   { id: "box", name: "Box-robust", text: "Coefficient-wise worst case of the ensemble. Simple, often over-conservative." },
   { id: "bud", name: "Budgeted (Γ = 2)", text: "At most two coefficients deviate at once. Must be checked against the ensemble." },
+  { id: "poly", name: "Polyhedral-robust", text: "A polyhedral uncertainty set with coupling caps between wells (LP duality). Between scenario- and box-robust." },
   { id: "fair", name: "Fair robust", text: "Minimise the largest normalized shortage, then maximise supply." },
 ];
 
@@ -222,6 +225,12 @@ function RunResult({ run }: { run: Run }) {
         </Panel>
       </div>
 
+      {run.polyhedral ? (
+        <Panel title="Polyhedral uncertainty set — worst-case verification" figure="TAB. 07b">
+          <PolyVerification poly={run.polyhedral} receptors={run.receptors} />
+        </Panel>
+      ) : null}
+
       <Panel title="Why this plan" figure="EXP">
         <ul className="space-y-2">
           {run.explanations.map((e) => (
@@ -247,6 +256,36 @@ function RunResult({ run }: { run: Run }) {
   );
 }
 
+/** P-POLY preset on the demo: the default polyhedra (ensemble box + pairwise coupling caps), one click to compare. */
+function PolyPreset({ psId, disabled }: { psId: string; disabled: boolean }) {
+  const runs = useActiveRuns();
+  const runPlan = useRunPlan();
+  const navigate = useNavigate();
+  const compareAll = useMutation({
+    mutationFn: async () => {
+      for (const f of ["poly", "scn", "box"] as Formulation[]) if (!runs[f]) await runPlan.mutateAsync({ planningScenarioId: psId, formulation: f });
+    },
+    onSuccess: () => navigate("/app/compare?plans=scn,box,poly"),
+  });
+  return (
+    <div className="rounded-md border border-hair bg-surface-1 p-4 text-sm" data-testid="poly-preset">
+      <p className="label-mono text-muted">Preset</p>
+      <p className="mt-1 font-semibold">Pairwise coupling caps</p>
+      <p className="mt-1 text-muted">
+        For each protected receptor, U = {"{"}α ≥ 0 : α<sub>i</sub> ≤ max<sub>ω</sub> α<sub>i</sub><sup>ω</sup>, α<sub>a</sub> + α<sub>b</sub> ≤ max<sub>ω</sub>(α
+        <sub>a</sub>
+        <sup>ω</sup> + α<sub>b</sub>
+        <sup>ω</sup>){"}"} over every pair of wells, derived from the documented scenarios. Every documented scenario lies inside U, and U is never larger
+        than the box, so the plan sits between scenario-robust and box-robust. A pre-solve gate rejects empty or unbounded sets.
+      </p>
+      <Button size="sm" className="mt-3" disabled={disabled || compareAll.isPending} loading={compareAll.isPending} onClick={() => compareAll.mutate()}>
+        Run and compare with scenario- and box-robust
+      </Button>
+      {compareAll.isError ? <ErrorState error={compareAll.error} /> : null}
+    </div>
+  );
+}
+
 export default function Optimization() {
   const psId = useWorkspace((s) => s.planningScenarioId);
   const planning = usePlanning(psId);
@@ -265,7 +304,7 @@ export default function Optimization() {
         <h1 className="mt-1 text-3xl font-semibold">Weekly allocation — {planning.data.name}</h1>
       </div>
       {blocked ? <Callout tone="warning" title="Planning scenario not validated">Fix the blockers in the Scenario Builder before running.</Callout> : null}
-      <fieldset className="grid gap-3 md:grid-cols-5">
+      <fieldset className="grid gap-3 md:grid-cols-3 2xl:grid-cols-6">
         <legend className="sr-only">Formulation</legend>
         {FORMULATIONS.map((f) => (
           <label
@@ -281,6 +320,7 @@ export default function Optimization() {
           </label>
         ))}
       </fieldset>
+      {selected === "poly" ? <PolyPreset psId={psId} disabled={blocked} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
           variant="primary"

@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document | `docs/DESIGN_SYSTEM.md` (15 of 34) |
-| Status | Draft v0.1 — token and component specification; **not implemented** |
+| Status | Draft v0.1 — token and component specification. The "Mineral & Water" tokens and the core components are implemented in the web app (M1, local; `apps/web/src/styles/tokens.css`, `apps/web/src/components/ui.tsx`) |
 | Last updated | 2026-11-29 |
 | Owner (role) | UI/UX lead |
 | Evidence | [UI_UX_REFERENCE_RESEARCH.md](UI_UX_REFERENCE_RESEARCH.md) §4 |
