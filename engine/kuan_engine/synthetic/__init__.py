@@ -1,1 +1,1 @@
-"""Synthetic demonstration data. Everything here is SYNTHETIC and must be labelled as such wherever it is shown."""
+"""Software-test benchmark data (CALC-01). Everything here is test data and is labelled as such wherever it is shown."""

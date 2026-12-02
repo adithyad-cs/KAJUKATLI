@@ -25,7 +25,7 @@ from one stream seeded with ``seed`` (so [CALC-02] reproduces exactly); reorderi
 noise, not the expectation, and every EVSI carries its standard error.
 
 Every number here is derived by the engine from the run's inputs (provenance ``derived``); its data class follows the
-inputs (``synthetic`` for the demo cluster, ``modelled`` otherwise). Recommendations are pending hydrogeologist review.
+inputs (``software_test`` for the CALC-01 benchmark, ``derived`` otherwise). Recommendations are pending hydrogeologist review.
 """
 
 from __future__ import annotations
@@ -536,7 +536,7 @@ class _Planner:
 def _data_class(problem: PlanningProblem, scenario_set: ScenarioSet) -> str:
     classes = {sc.data_class for sc in scenario_set.scenarios} | {w.data_class for w in problem.wells}
     classes |= {r.data_class for r in problem.receptors}
-    return "synthetic" if classes == {"synthetic"} else "modelled"
+    return "software_test" if classes == {"software_test"} else "derived"
 
 
 def analyse(

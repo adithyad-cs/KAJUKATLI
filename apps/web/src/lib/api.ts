@@ -47,8 +47,41 @@ const MODE_SETTING: ModeSetting =
   import.meta.env.VITE_DATA_MODE === "snapshot" ? "snapshot" : import.meta.env.VITE_DATA_MODE === "live" ? "live" : "auto";
 const BASE: string = normaliseBase(import.meta.env.VITE_API_BASE_URL);
 const PROBE_TIMEOUT_MS = 10_000;
-export const DEMO_CLUSTER_ID = "clu_demo_synthetic";
-export const DEMO_PLANNING_ID = "psc_demo_week";
+export const BENCHMARK_CLUSTER_ID = "clu_calc01_benchmark";
+export const BENCHMARK_PLANNING_ID = "psc_demo_week";
+export const HYBRID_CLUSTER_ID = "davanagere-hybrid-01";
+export const HYBRID_PLANNING_ID = "psc_davanagere_week";
+
+export interface ClusterOption {
+  id: string;
+  planningId: string;
+  seedPath: string;
+  label: string;
+  short: string;
+}
+
+/** The two built-in clusters. The Davanagere hybrid cluster is the default; the CALC-01 benchmark stays selectable. */
+export const CLUSTER_OPTIONS: ClusterOption[] = [
+  {
+    id: HYBRID_CLUSTER_ID,
+    planningId: HYBRID_PLANNING_ID,
+    seedPath: "/api/v1/clusters/davanagere-hybrid",
+    label: "Davanagere hybrid — cited priors, hypothetical layout",
+    short: "Davanagere hybrid",
+  },
+  {
+    id: BENCHMARK_CLUSTER_ID,
+    planningId: BENCHMARK_PLANNING_ID,
+    seedPath: "/api/v1/clusters/demo",
+    label: "CALC-01 software-test benchmark",
+    short: "CALC-01 benchmark",
+  },
+];
+export const DEFAULT_CLUSTER_ID = HYBRID_CLUSTER_ID;
+
+export function clusterOption(id: string): ClusterOption {
+  return CLUSTER_OPTIONS.find((o) => o.id === id) ?? CLUSTER_OPTIONS[0]!;
+}
 
 let currentMode: DataMode = MODE_SETTING === "snapshot" ? "snapshot" : "live";
 let fallbackReason: string | null = null;
@@ -97,7 +130,7 @@ export class SnapshotReadOnlyError extends Error {
 }
 
 interface SnapshotIndex {
-  meta: { computed_at: string; engine_version: string; note: string };
+  meta: { computed_at: string; engine_version: string; note: string; default_cluster_id?: string };
   entries: Record<string, string>;
   runs: Record<string, string>;
   sweeps: Record<string, string>;
@@ -178,7 +211,7 @@ async function snapshotRequest<T>(method: string, path: string, body?: unknown):
   if (!file && method === "POST" && path === "/api/v1/optimization-runs") {
     const b = body as { planning_scenario_id?: string; formulation?: string; options?: Record<string, unknown> };
     const defaultOpts = !b.options || Object.keys(b.options).length === 0 || JSON.stringify(b.options) === JSON.stringify({ gamma: 2, fairness_cap: null, kappa: 1, limit_offsets_m: {} });
-    if (b.planning_scenario_id === DEMO_PLANNING_ID && defaultOpts) file = idx.runs[b.formulation ?? ""];
+    if (defaultOpts) file = idx.runs[`${b.planning_scenario_id ?? ""}|${b.formulation ?? ""}`];
   }
   if (!file && method === "POST" && path.endsWith("/voi")) {
     // only the default analysis (no body or an empty one) was precomputed for the snapshot
@@ -240,7 +273,7 @@ export async function fetchBinary(path: string): Promise<ArrayBuffer> {
 }
 
 export const api = {
-  seedDemo: () => request<Cluster>("POST", "/api/v1/clusters/demo"),
+  seedCluster: (clusterId: string) => request<Cluster>("POST", clusterOption(clusterId).seedPath),
   cluster: (id: string) => request<Cluster>("GET", `/api/v1/clusters/${id}`),
   planningList: (clusterId: string) =>
     request<{ items: PlanningScenario[] }>("GET", `/api/v1/clusters/${clusterId}/planning-scenarios`).then((r) => r.items),

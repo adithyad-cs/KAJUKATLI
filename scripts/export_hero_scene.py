@@ -1,4 +1,4 @@
-"""Export the landing hero's scene data from the KUAN engine (synthetic demonstration cluster).
+"""Export the landing hero's scene data from the KUAN engine (CALC-01 software-test benchmark).
 
 Writes apps/web/src/features/landing/hero-scene.json. With --check, exits 1 if the committed file is out of date.
 

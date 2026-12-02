@@ -33,7 +33,7 @@ class Cluster(Base):
     name: Mapped[str] = mapped_column(String(200))
     crs: Mapped[str] = mapped_column(String(64))
     vertical_datum: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    is_synthetic: Mapped[bool]
+    is_software_test: Mapped[bool]  # CALC-01-style software-test benchmark (column is_synthetic before 0004)
     base_bundle: Mapped[dict[str, Any]] = mapped_column(JSONType)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -110,7 +110,7 @@ class BoreholeInterval(Base):
     weathering_class: Mapped[str | None] = mapped_column(String(4), nullable=True)
     fracture_observed: Mapped[bool | None] = mapped_column(nullable=True)
     water_strike_depth_m: Mapped[float | None] = mapped_column(nullable=True)
-    source_type: Mapped[str] = mapped_column(String(12))
+    source_type: Mapped[str] = mapped_column(String(16))
     confidence: Mapped[float]
     interpreter_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 

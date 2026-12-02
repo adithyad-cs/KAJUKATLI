@@ -1,6 +1,6 @@
-"""The synthetic five-well demonstration cluster (worked example CALC-01, docs/MATHEMATICAL_OPTIMIZATION_MODEL.md §13).
+"""The CALC-01 software-test benchmark: a five-well cluster (worked example CALC-01, MATHEMATICAL_OPTIMIZATION_MODEL §13).
 
-ALL VALUES ARE SYNTHETIC SOFTWARE-TEST VALUES, chosen to make the robustness trade-off visible. They are not
+ALL VALUES ARE SOFTWARE-TEST VALUES, chosen to make the robustness trade-off visible. They are not
 measurements, not regional estimates for Davanagere or Karnataka, and not regulatory thresholds. Coordinates are in
 the local engineering frame ``KUAN-LOCAL-SYNTH`` (metres, arbitrary origin) and are not real farm locations.
 """
@@ -17,9 +17,9 @@ from ..response.scenarios import ConnectionHypothesis, theis_t0_set
 from ..voi import Candidate
 
 CRS = "KUAN-LOCAL-SYNTH"
-SYNTHETIC_THRESHOLD_SOURCE = "synthetic demonstration value (not a regulatory or field-validated threshold)"
-SYNTHETIC_DEMAND_SOURCE = "synthetic demonstration value (not a crop-water assessment)"
-ALLOWED_HOURS_PER_WEEK = 49.0  # synthetic operating-hours assumption (A-O02)
+BENCHMARK_THRESHOLD_SOURCE = "software-test benchmark value (not a regulatory or field-validated threshold)"
+BENCHMARK_DEMAND_SOURCE = "software-test benchmark value (not a crop-water assessment)"
+ALLOWED_HOURS_PER_WEEK = 49.0  # benchmark operating-hours assumption (A-O02)
 
 # (id, name, x, y, pump rate m³/h, demand m³/week, ground elevation, total depth, casing depth, pump depth)
 _WELLS = (
@@ -60,7 +60,7 @@ class DemoCluster:
     problem: PlanningProblem
     optimization_set: ScenarioSet
     stress_set: ScenarioSet
-    is_synthetic: bool = True
+    is_software_test: bool = True
 
 
 def demo_wells() -> tuple[Well, ...]:
@@ -77,7 +77,7 @@ def demo_wells() -> tuple[Well, ...]:
             pump_rate_m3_per_h=rate,
             allowed_hours_per_week=ALLOWED_HOURS_PER_WEEK,
             owner_alias=f"Participant {name[1:]}",
-            data_class="synthetic",
+            data_class="software_test",
         )
         for wid, name, x, y, rate, _d, _z, depth, casing, pump in _WELLS
     )
@@ -93,8 +93,8 @@ def demo_receptors() -> tuple[Receptor, ...]:
             y_m=y,
             baseline_drawdown_m=s0,
             protected_limit_m=smax,
-            threshold_source=SYNTHETIC_THRESHOLD_SOURCE,
-            data_class="synthetic",
+            threshold_source=BENCHMARK_THRESHOLD_SOURCE,
+            data_class="software_test",
         )
         for rid, name, kind, x, y, s0, smax in _RECEPTORS
     )
@@ -106,8 +106,8 @@ def demo_demands() -> tuple[Demand, ...]:
             well_id=wid,
             demand_m3_per_week=d,
             delivery_factor=DELIVERY_FACTOR,
-            source=SYNTHETIC_DEMAND_SOURCE,
-            data_class="synthetic",
+            source=BENCHMARK_DEMAND_SOURCE,
+            data_class="software_test",
         )
         for wid, _n, _x, _y, _r, d, *_rest in _WELLS
     )
@@ -138,8 +138,8 @@ def demo_cluster() -> DemoCluster:
         (H1, H2),
     )
     return DemoCluster(
-        cluster_id="clu_demo_synthetic",
-        name="Synthetic five-well demonstration cluster",
+        cluster_id="clu_calc01_benchmark",
+        name="CALC-01 software-test benchmark (five wells)",
         crs=CRS,
         problem=problem,
         optimization_set=opt,

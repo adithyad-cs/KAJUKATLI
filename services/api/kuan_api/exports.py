@@ -14,7 +14,8 @@ def _n(v: Any, nd: int = 1) -> str:
 
 
 def run_report_html(run: dict[str, Any], manifest: dict[str, Any]) -> str:
-    synthetic = bool(run.get("is_synthetic"))
+    data_class = run.get("data_class")
+    software_test = bool(run.get("is_software_test")) or data_class == "software_test"
     m = run.get("metrics") or {}
     rows = "".join(
         f"<tr><td>{escape(w['name'])}</td><td>{_n(w['pumping_m3_per_week'])}</td><td>{_n(w['demand_m3_per_week'])}</td>"
@@ -35,9 +36,12 @@ def run_report_html(run: dict[str, Any], manifest: dict[str, Any]) -> str:
     expl = "".join(f"<li>{escape(e['text'])}</li>" for e in run.get("explanations", []))
     lims = "".join(f"<li>{escape(x)}</li>" for x in run.get("limitations", []))
     banner = (
-        '<p class="banner">SYNTHETIC DEMONSTRATION — software-test values, not field data or advice.</p>'
-        if synthetic
-        else ""
+        '<p class="banner">SOFTWARE-TEST BENCHMARK — software-test values, not field data or advice.</p>'
+        if software_test
+        else (
+            '<p class="banner">DERIVED FROM CITED REGIONAL PRIORS ON A HYPOTHETICAL LAYOUT — not calibrated to any '
+            "well; not field data or advice.</p>"
+        )
     )
     diag = ""
     if run.get("diagnostic"):
@@ -52,7 +56,7 @@ table{{border-collapse:collapse;width:100%;margin:8px 0 20px}}td,th{{border-bott
 font-variant-numeric:tabular-nums}}.banner{{border:2px solid #8A5A10;color:#8A5A10;padding:8px;font-weight:600}}
 .mono{{font-family:ui-monospace,monospace;font-size:12px;color:#5D6B78}}
 @media print{{.banner{{-webkit-print-color-adjust:exact}}}}
-body::after{{content:"{"SYNTHETIC" if synthetic else ""}";position:fixed;top:40%;left:15%;font-size:120px;color:rgba(138,90,16,.08);
+body::after{{content:"{"SOFTWARE TEST" if software_test else "NOT CALIBRATED"}";position:fixed;top:40%;left:15%;font-size:120px;color:rgba(138,90,16,.08);
 transform:rotate(-24deg);pointer-events:none}}
 </style></head><body>
 {banner}

@@ -1,7 +1,9 @@
 """Domain records used by the engine (Phase 1 subset of docs/DATA_DICTIONARY_AND_PROVENANCE.md §4).
 
 Records are plain frozen dataclasses with unit-suffixed field names. Every record carries a ``data_class``
-(measured | interpreted | modelled | simulated | synthetic | conceptual).
+(measured | interpreted | modelled | simulated | conceptual | cited_prior | hypothetical | derived | software_test).
+``software_test`` marks the CALC-01 benchmark values; the legacy spelling ``synthetic`` is accepted on input only
+(see :func:`normalize_data_class`).
 """
 
 from __future__ import annotations
@@ -14,8 +16,26 @@ from numpy.typing import NDArray
 
 from .units import UNIT_ALPHA, capacity_m3_per_week
 
-DataClass = Literal["measured", "interpreted", "modelled", "simulated", "synthetic", "conceptual"]
-CalibrationStatus = Literal["measured", "calibrated", "inferred", "expert_assumed", "synthetic"]
+DataClass = Literal[
+    "measured",
+    "interpreted",
+    "modelled",
+    "simulated",
+    "conceptual",
+    "cited_prior",
+    "hypothetical",
+    "derived",
+    "software_test",
+]
+CalibrationStatus = Literal["measured", "calibrated", "inferred", "expert_assumed", "cited_prior", "software_test"]
+LEGACY_VALUES = {"synthetic": "software_test"}  # stored before 2026-12-01; never emitted
+
+
+def normalize_data_class(value: Any) -> Any:
+    """Map the legacy label ``synthetic`` to ``software_test``; other values pass through unchanged."""
+    return LEGACY_VALUES.get(value, value) if isinstance(value, str) else value
+
+
 SetRole = Literal["optimization", "holdout", "stress"]
 
 FloatArray = NDArray[np.float64]

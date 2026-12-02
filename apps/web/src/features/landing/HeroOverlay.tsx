@@ -5,7 +5,7 @@ import { HERO, hoverLine, infoFor, LAYERS, receptorId, wellId, type DataClass, t
 import { useHero, type LabelRegistry } from "./heroStore";
 import { phaseReached } from "./heroTimeline";
 
-const CLASS_LABEL: Record<DataClass, string> = { synthetic: "Synthetic", conceptual: "Conceptual", modelled: "Modelled" };
+const CLASS_LABEL: Record<DataClass, string> = { software_test: "Software test", conceptual: "Conceptual", modelled: "Modelled" };
 
 export function ClassTag({ cls }: { cls: DataClass }) {
   return <span className="label-mono rounded-xs border border-hair px-1.5 py-0.5 text-[10px] text-muted">{CLASS_LABEL[cls]}</span>;

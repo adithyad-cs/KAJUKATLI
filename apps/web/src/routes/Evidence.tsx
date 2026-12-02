@@ -5,13 +5,14 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Button, Callout, DataClassBadge, ErrorState, Panel, Skeleton } from "../components/ui";
 import { BoreholeLog, GatePanel, VoiTable } from "../features/evidence/EvidenceParts";
-import { api, DEMO_CLUSTER_ID } from "../lib/api";
+import { api } from "../lib/api";
 import { fmt, m3w, pct } from "../lib/format";
 import { useRunPlan } from "../lib/queries";
 import { useActiveRuns, useWorkspace } from "../lib/store";
 
 function Boreholes() {
-  const q = useQuery({ queryKey: ["boreholes", DEMO_CLUSTER_ID], queryFn: () => api.boreholes(DEMO_CLUSTER_ID) });
+  const clusterId = useWorkspace((s) => s.clusterId);
+  const q = useQuery({ queryKey: ["boreholes", clusterId], queryFn: () => api.boreholes(clusterId) });
   if (q.isPending) return <Skeleton className="h-48" />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const { items, interpolation_gate: gate } = q.data;
@@ -31,7 +32,8 @@ function Boreholes() {
           </div>
         )}
         <p className="mt-3 text-xs text-muted">
-          Each interval carries its provenance: observed (logged), interpreted (named interpreter) or synthetic (generated). Open a borehole to read its log.
+          Each interval carries its provenance: observed (logged), interpreted (named interpreter), hypothetical (illustrative layout) or software test
+          (generated benchmark). Open a borehole to read its log.
         </p>
       </Panel>
     </div>

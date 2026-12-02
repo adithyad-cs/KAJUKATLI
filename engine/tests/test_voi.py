@@ -181,7 +181,7 @@ def test_ranking_recommendation_and_explanations(demo, golden) -> None:  # type:
 def test_as_dict_labels_units_and_provenance(golden) -> None:  # type: ignore[no-untyped-def]
     out = golden.as_dict()
     json.dumps(out)
-    assert out["data_class"] == "synthetic" and out["provenance"] == "derived"
+    assert out["data_class"] == "software_test" and out["provenance"] == "derived"
     assert out["review_status"] == REVIEW_STATUS and out["method"]["name"] == "evsi_preposterior"
     assert out["method"]["prior"] == "equal" and "assumption" in out["method"]["prior_rationale"]
     assert out["units"]["evsi"] == "m3eq_per_week"

@@ -8,7 +8,7 @@ function manifest(nx: number, ny: number, names: string[]): FieldManifest {
     kfb_version: "1.0",
     field_id: "fld_test",
     kind: "drawdown_surface",
-    data_class: "synthetic",
+    data_class: "derived",
     geometry: { type: "image", dimensions: [nx, ny, 1], origin: [-10, -20, 0], spacing: [10, 10, 1], crs: "KUAN-LOCAL-SYNTH" },
     arrays: names.map((name, k) => ({ name, dtype: "float32", units: "m", byte_offset: k * nx * ny * 4, byte_length: nx * ny * 4, range: [0, 1], sha256: "" })),
     display_array: names[0]!,

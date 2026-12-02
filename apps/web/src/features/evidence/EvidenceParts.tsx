@@ -4,16 +4,22 @@ import { Callout, DataClassBadge, StatusChip, Td, Th } from "../../components/ui
 import { fmt, m3w, metres } from "../../lib/format";
 import type { BoreholeOut, InterpolationGate, SourceType, VoiAction, VoiResult } from "../../lib/types";
 
-const SOURCE_TEXT: Record<SourceType, string> = { observed: "observed", interpreted: "interpreted", synthetic: "synthetic" };
+const SOURCE_TEXT: Record<SourceType, string> = {
+  observed: "observed",
+  interpreted: "interpreted",
+  hypothetical: "hypothetical",
+  software_test: "software test",
+};
+const NOT_FIELD: SourceType[] = ["hypothetical", "software_test"];
 
-/** Provenance of one logged interval. The word is always shown; colour only marks synthetic data. */
+/** Provenance of one logged interval. The word is always shown; colour only marks data that are not field records. */
 export function SourceBadge({ type }: { type: SourceType }) {
   return (
     <span
-      className={`label-mono inline-flex items-center rounded-xs border px-1.5 py-0.5 ${type === "synthetic" ? "border-warning text-warning" : "border-hair text-main"}`}
-      title={`Source: ${type}`}
+      className={`label-mono inline-flex items-center rounded-xs border px-1.5 py-0.5 ${NOT_FIELD.includes(type) ? "border-warning text-warning" : "border-hair text-main"}`}
+      title={`Source: ${SOURCE_TEXT[type] ?? type}`}
     >
-      {SOURCE_TEXT[type]}
+      {SOURCE_TEXT[type] ?? type}
     </span>
   );
 }
@@ -112,7 +118,7 @@ export function BoreholeLog({ bh }: { bh: BoreholeOut }) {
                   {iv.interpreter_id ? <span className="ml-2 text-xs text-muted">{iv.interpreter_id}</span> : null}
                 </Td>
                 <Td right>
-                  <span title={iv.confidence_basis ?? undefined}>{iv.source_type === "synthetic" ? "n/a" : fmt(iv.confidence, 2)}</span>
+                  <span title={iv.confidence_basis ?? undefined}>{NOT_FIELD.includes(iv.source_type) ? "n/a" : fmt(iv.confidence, 2)}</span>
                 </Td>
               </tr>
             ))}
@@ -120,7 +126,10 @@ export function BoreholeLog({ bh }: { bh: BoreholeOut }) {
         </table>
         <p className="px-3 py-2 text-xs text-muted">
           {bh.depth_reference}. Coordinates are stored as given ({bh.crs}); KUAN never reprojects silently.
-          {bh.data_class === "synthetic" ? " Synthetic log sampled from the conceptual layering — not a field record; water strikes are synthetic markers." : ""}
+          {bh.data_class === "software_test" ? " Software-test log sampled from the conceptual layering — not a field record; water strikes are test markers." : ""}
+          {bh.data_class === "hypothetical"
+            ? " Hypothetical log placed in the cited two-tier weathered/fractured gneiss profile — not a field record; water strikes are illustrative depths."
+            : ""}
         </p>
       </div>
     </details>

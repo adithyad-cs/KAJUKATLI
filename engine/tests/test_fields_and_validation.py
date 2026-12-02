@@ -1,4 +1,4 @@
-"""T-RESP-04 field–coefficient consistency, KFB/1 encoding, synthetic geology checks and validation rules."""
+"""T-RESP-04 field–coefficient consistency, KFB/1 encoding, benchmark geology checks and validation rules."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def test_kfb_binary_layout_and_hashes(plans: dict[str, np.ndarray]) -> None:
         chunk = raw[meta["byte_offset"] : meta["byte_offset"] + meta["byte_length"]]
         assert hashlib.sha256(chunk).hexdigest() == meta["sha256"]
     assert fb.manifest["kfb_version"] == "1.0"
-    assert fb.manifest["data_class"] == "synthetic"
+    assert fb.manifest["data_class"] == "software_test"
     assert "depth-averaged" in fb.manifest["provenance"]["labels"]
 
 
@@ -91,7 +91,7 @@ def test_conceptual_layers_are_ordered_and_labelled() -> None:
 def test_synthetic_boreholes_contiguous_intervals() -> None:
     """V-INT-01 on the synthetic logs: contiguous, non-overlapping, within total depth; strikes in the fissured layer."""
     logs = synthetic_boreholes(DEMO.problem)
-    assert logs["data_class"] == "synthetic"
+    assert logs["data_class"] == "software_test"
     for bh in logs["boreholes"]:
         iv = bh["intervals"]
         assert iv[0]["from_mbgl"] == 0.0
@@ -116,7 +116,7 @@ def test_demo_bundle_is_valid() -> None:
     rep = validate_bundle(BUNDLE)
     assert rep.valid
     assert rep.completeness_pct == pytest.approx(100.0)
-    assert any(i.rule_id == "V-RESP-02" for i in rep.issues)  # synthetic notice
+    assert any(i.rule_id == "V-RESP-02" for i in rep.issues)  # software-test benchmark notice
 
 
 def test_wrong_coefficient_unit_is_blocked() -> None:

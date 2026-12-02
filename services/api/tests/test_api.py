@@ -2,44 +2,14 @@
 
 from __future__ import annotations
 
-import os
-from collections.abc import Iterator
-
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine, text
 
 from kuan_api.main import create_app
 from kuan_api.settings import Settings
 
 P = "/api/v1"
-
-
-def _urls(tmp_dir: str) -> list[str]:
-    urls = [f"sqlite:///{tmp_dir}/kuan-test.sqlite3"]
-    if os.environ.get("KUAN_TEST_DATABASE_URL"):
-        urls.append(os.environ["KUAN_TEST_DATABASE_URL"])
-    return urls
-
-
-@pytest.fixture(scope="module", params=["sqlite", "postgresql"])
-def client(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
-    tmp = tmp_path_factory.mktemp("db")
-    if request.param == "sqlite":
-        url = f"sqlite:///{tmp}/kuan-test.sqlite3"
-    else:
-        url = os.environ.get("KUAN_TEST_DATABASE_URL", "")
-        if not url:
-            pytest.skip("KUAN_TEST_DATABASE_URL not set; PostgreSQL integration skipped")
-        settings = Settings(database_url=url)
-        eng = create_engine(settings.resolved_database_url)
-        with eng.begin() as conn:  # clean schema for a repeatable run
-            conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"))
-        eng.dispose()
-    app = create_app(Settings(database_url=url, kuan_env="test", demo_run_rate_per_minute=1000))
-    with TestClient(app) as c:
-        yield c
 
 
 @pytest.fixture(scope="module")
@@ -58,8 +28,8 @@ def test_health_and_version(client: TestClient) -> None:
     ready = client.get(f"{P}/health/ready")
     assert ready.status_code == 200 and ready.json()["status"] == "ready"
     v = client.get(f"{P}/meta/version").json()
-    assert v["engine_version"] == "0.1.0" and "HiGHS" in v["software"]["solver"]
-    assert v["schema_revision"] == "0003_m2_cluster_frame"
+    assert v["engine_version"] == "0.2.0" and "HiGHS" in v["software"]["solver"]
+    assert v["schema_revision"] == "0004_provenance_vocabulary"
 
 
 def test_demo_seed_is_idempotent(client: TestClient) -> None:
@@ -67,7 +37,8 @@ def test_demo_seed_is_idempotent(client: TestClient) -> None:
     second = client.post(f"{P}/clusters/demo")
     assert first.status_code in (200, 201) and second.status_code == 200
     body = second.json()
-    assert body["is_synthetic"] is True and body["data_class"] == "synthetic"
+    assert body["is_software_test"] is True and body["data_class"] == "software_test"
+    assert body["cluster_id"] == "clu_calc01_benchmark" and body["cluster_kind"] == "software_test_benchmark"
     assert [w["capacity_m3_per_week"] for w in body["wells"]] == [490.0, 588.0, 392.0, 539.0, 441.0]
     ps = client.get(f"{P}/planning-scenarios/psc_demo_week").json()
     assert ps["status"] == "validated" and ps["validation"]["valid"] is True
@@ -86,7 +57,7 @@ def test_deterministic_versus_robust(runs: dict[str, dict]) -> None:  # type: ig
     assert ev_scn["evaluation_label"] == "in_sample"
     stress = next(e for e in scn["evaluations"] if e["role"] == "stress")
     assert stress["evaluation_label"] == "stress" and stress["violations"] > 0
-    assert scn["is_synthetic"] is True
+    assert scn["is_software_test"] is True and scn["data_class"] == "software_test"
     kinds = {e["kind"] for e in scn["explanations"]}
     assert {"boundary", "governance", "robustness"} <= kinds
     w2 = next(w for w in scn["schedule"] if w["name"] == "W2")
@@ -98,7 +69,7 @@ def test_manifest_and_rerun(client: TestClient, runs: dict[str, dict]) -> None: 
     rid = runs["scn"]["run_id"]
     m = client.get(f"{P}/optimization-runs/{rid}/manifest").json()
     assert m["input_snapshot_hash"] == runs["scn"]["input_snapshot_hash"] and len(m["output_hash"]) == 64
-    assert m["software"]["kuan_engine"] == "0.1.0"
+    assert m["software"]["kuan_engine"] == "0.2.0"
     rr = client.post(f"{P}/optimization-runs/{rid}/rerun").json()
     assert rr["reproduced"] is True and rr["original_output_hash"] == rr["rerun_output_hash"]
 
@@ -110,10 +81,10 @@ def test_comparison_and_mismatch(client: TestClient, runs: dict[str, dict]) -> N
         9,
         0,
     ]
-    other = client.post(f"{P}/clusters/demo_synthetic/planning-scenarios", json={"name": "x"})
+    other = client.post(f"{P}/clusters/no_such_cluster/planning-scenarios", json={"name": "x"})
     assert other.status_code == 404
     ps = client.post(
-        f"{P}/clusters/clu_demo_synthetic/planning-scenarios",
+        f"{P}/clusters/clu_calc01_benchmark/planning-scenarios",
         json={"name": "Lower R2 limit", "overrides": {"protected_limit_m": {"rcp_R2": 0.40}}},
     ).json()
     client.post(f"{P}/planning-scenarios/{ps['planning_scenario_id']}/validate")
@@ -135,7 +106,7 @@ def test_idempotency_key_replays(client: TestClient, runs: dict[str, dict]) -> N
 
 def test_infeasible_run_is_reported_not_relaxed(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
     ps = client.post(
-        f"{P}/clusters/clu_demo_synthetic/planning-scenarios",
+        f"{P}/clusters/clu_calc01_benchmark/planning-scenarios",
         json={"name": "Baseline above limit", "overrides": {"baseline_drawdown_m": {"rcp_R1": 0.60}}},
     ).json()
     v = client.post(f"{P}/planning-scenarios/{ps['planning_scenario_id']}/validate").json()
@@ -155,7 +126,7 @@ def test_infeasible_run_is_reported_not_relaxed(client: TestClient, runs: dict[s
 
 def test_blocked_scenario_cannot_run(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
     ps = client.post(
-        f"{P}/clusters/clu_demo_synthetic/planning-scenarios",
+        f"{P}/clusters/clu_calc01_benchmark/planning-scenarios",
         json={"name": "Bad delivery factor", "overrides": {"delivery_factor": {"wel_W1": 1.5}}},
     ).json()
     v = client.post(f"{P}/planning-scenarios/{ps['planning_scenario_id']}/validate").json()
@@ -165,7 +136,7 @@ def test_blocked_scenario_cannot_run(client: TestClient, runs: dict[str, dict]) 
     )
     assert r.status_code == 422 and r.json()["type"] == "/api/v1/problems/not-assessable"
     bad = client.post(
-        f"{P}/clusters/clu_demo_synthetic/planning-scenarios",
+        f"{P}/clusters/clu_calc01_benchmark/planning-scenarios",
         json={"overrides": {"demand_m3_per_week": {"wel_NOPE": 1}}},
     )
     assert bad.status_code == 422 and bad.json()["errors"][0]["field"] == "demand_m3_per_week.wel_NOPE"
@@ -179,7 +150,7 @@ def test_blocked_scenario_cannot_run(client: TestClient, runs: dict[str, dict]) 
 
 def test_scene_fields_consistency_and_exports(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
     rid, cid = runs["scn"]["run_id"], runs["det"]["run_id"]
-    scene = client.get(f"{P}/clusters/clu_demo_synthetic/scenes/{rid}", params={"compare_run_id": cid}).json()
+    scene = client.get(f"{P}/clusters/clu_calc01_benchmark/scenes/{rid}", params={"compare_run_id": cid}).json()
     ids = {layer["id"] for layer in scene["layers"]}
     assert {
         "terrain",
@@ -221,7 +192,7 @@ def test_sweeps(client: TestClient, runs: dict[str, dict]) -> None:  # type: ign
 
 def test_report_html(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
     html = client.get(f"{P}/optimization-runs/{runs['scn']['run_id']}/report").text
-    assert "SYNTHETIC" in html and "The software proposes; people decide." in html and "W2" in html
+    assert "SOFTWARE-TEST BENCHMARK" in html and "The software proposes; people decide." in html and "W2" in html
 
 
 def test_rate_limit(tmp_path_factory: pytest.TempPathFactory) -> None:
@@ -263,7 +234,7 @@ def test_polyhedral_run_manifest_and_rerun(client: TestClient, runs: dict[str, d
     r = client.post(f"{P}/optimization-runs", json={"planning_scenario_id": "psc_demo_week", "formulation": "poly"})
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["solver_status"] == "optimal" and body["is_synthetic"] is True
+    assert body["solver_status"] == "optimal" and body["is_software_test"] is True
     ev = next(e for e in body["evaluations"] if e["role"] == "optimization")
     assert ev["violations"] == 0 and ev["evaluation_label"] == "in_sample"
     # between P-SCN and P-BOX: never more optimistic than the documented scenarios, less conservative than the box
@@ -324,7 +295,7 @@ def test_cost_tie_breaker_options(client: TestClient, runs: dict[str, dict]) -> 
 
 # ------------------------------------------------------------------------------------------------ M2: boreholes
 
-CLU = "clu_demo_synthetic"
+CLU = "clu_calc01_benchmark"
 
 
 def _syn_iv(f: float, t: float, code: str, **kw: object) -> dict:  # type: ignore[type-arg]
@@ -332,7 +303,7 @@ def _syn_iv(f: float, t: float, code: str, **kw: object) -> dict:  # type: ignor
         "from_depth_m": f,
         "to_depth_m": t,
         "lithology_code": code,
-        "source_type": "synthetic",
+        "source_type": "software_test",
         "confidence": 1.0,
         **kw,
     }
@@ -356,13 +327,13 @@ def _syn_bh(name: str, x: float, y: float, **kw: object) -> dict:  # type: ignor
 
 
 def test_borehole_ingest_and_read_back(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
-    r = client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Synthetic log A", 120.0, 80.0))
+    r = client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Benchmark log A", 120.0, 80.0))
     assert r.status_code == 201, r.text
     bh = r.json()
-    assert bh["data_class"] == "synthetic" and bh["crs"] == "KUAN-LOCAL-SYNTH"
+    assert bh["data_class"] == "software_test" and bh["crs"] == "KUAN-LOCAL-SYNTH"
     assert [w["rule_id"] for w in bh["warnings"]] == ["V-BH-05"]  # 10–12 m unlogged gap is stored as a warning
     assert [iv["seq"] for iv in bh["intervals"]] == [0, 1]
-    assert bh["intervals"][1]["water_strike_depth_m"] == 25.0 and bh["intervals"][1]["data_class"] == "synthetic"
+    assert bh["intervals"][1]["water_strike_depth_m"] == 25.0 and bh["intervals"][1]["data_class"] == "software_test"
     assert bh.pop("interpolation_gate")["status"] == "blocked"  # the POST response carries the gate after the record
     assert client.get(f"{P}/boreholes/{bh['borehole_id']}").json() == bh
     items = client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"]
@@ -374,7 +345,7 @@ def test_borehole_ingest_and_read_back(client: TestClient, runs: dict[str, dict]
 def test_borehole_crs_datum_and_interval_rules(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
     before = len(client.get(f"{P}/clusters/{CLU}/boreholes").json()["items"])
     if before == 0:  # the datum check below needs one stored borehole
-        client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Synthetic log A", 120.0, 80.0))
+        client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Benchmark log A", 120.0, 80.0))
         before = 1
     observed = [{**_syn_iv(0.0, 10.0, "SAP"), "source_type": "observed", "confidence": 0.8}]
     cases = [
@@ -383,7 +354,7 @@ def test_borehole_crs_datum_and_interval_rules(client: TestClient, runs: dict[st
             "V-CRS-02",
         ),  # cluster frame differs: no reprojection
         (_syn_bh("No CRS", 1.0, 1.0, crs=None), "V-CRS-01"),
-        (_syn_bh("Observed in synthetic frame", 1.0, 1.0, intervals=observed), "V-CRS-01"),
+        (_syn_bh("Observed in software-test frame", 1.0, 1.0, intervals=observed), "V-CRS-01"),
         (_syn_bh("Other datum", 1.0, 1.0, vertical_datum="EGM2008"), "V-VD-02"),  # mixed datums in one cluster
         (_syn_bh("No datum", 1.0, 1.0, vertical_datum=None), "V-VD-01"),
         (_syn_bh("Overlap", 1.0, 1.0, intervals=[_syn_iv(0, 10, "SAP"), _syn_iv(5, 20, "BAS")]), "V-BH-01"),
@@ -399,7 +370,7 @@ def test_borehole_crs_datum_and_interval_rules(client: TestClient, runs: dict[st
 
 
 def test_interpolation_readiness_blocks_sparse_boreholes(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
-    client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Synthetic log B", 300.0, 260.0))
+    client.post(f"{P}/clusters/{CLU}/boreholes", json=_syn_bh("Benchmark log B", 300.0, 260.0))
     r = client.get(f"{P}/clusters/{CLU}/interpolation-readiness")
     assert r.status_code == 200
     gate = r.json()
@@ -461,7 +432,12 @@ def test_create_epsg_cluster_and_log_boreholes(client: TestClient, runs: dict[st
     )
     assert r.status_code == 201, r.text
     c = r.json()
-    assert (c["crs"], c["vertical_datum"], c["is_synthetic"], c["data_class"]) == ("EPSG:32643", "EGM2008", False, None)
+    assert (c["crs"], c["vertical_datum"], c["is_software_test"], c["data_class"]) == (
+        "EPSG:32643",
+        "EGM2008",
+        False,
+        None,
+    )
     assert c["wells"] == [] and c["notice"].startswith("No wells")
     cid = c["cluster_id"]
     assert cid in {x["cluster_id"] for x in client.get(f"{P}/clusters").json()["items"]}
@@ -470,7 +446,10 @@ def test_create_epsg_cluster_and_log_boreholes(client: TestClient, runs: dict[st
     assert b.status_code == 201, b.text
     bh = b.json()
     assert bh["data_class"] == "mixed" and bh["crs"] == "EPSG:32643" and bh["x"] == 500_000.0  # stored as given
-    assert bh["provenance"] == {"source_types": {"observed": 2, "interpreted": 1, "synthetic": 0}, "reprojected": False}
+    assert bh["provenance"] == {
+        "source_types": {"observed": 2, "interpreted": 1, "hypothetical": 0, "software_test": 0},
+        "reprojected": False,
+    }
     fis = bh["intervals"][2]
     assert (fis["lithology_name"], fis["weathering_name"], fis["data_class"]) == (
         "fissured / fractured weathered rock",
@@ -491,7 +470,7 @@ def test_create_epsg_cluster_and_log_boreholes(client: TestClient, runs: dict[st
     for change, rule in (
         ({"crs": "EPSG:32644"}, "V-CRS-02"),  # another zone: no silent reprojection
         ({"vertical_datum": "MSL_SOI"}, "V-VD-02"),  # differs from the cluster datum: no silent conversion
-        ({"crs": "KUAN-LOCAL-SYNTH", "x": 1.0, "y": 1.0}, "V-CRS-01"),  # synthetic frame with observed data
+        ({"crs": "KUAN-LOCAL-SYNTH", "x": 1.0, "y": 1.0}, "V-CRS-01"),  # software-test frame with observed data
     ):
         bad = client.post(f"{P}/clusters/{cid}/boreholes", json={**UTM_BH, **change})
         assert bad.status_code == 422 and rule in {e["rule_id"] for e in bad.json()["errors"]}, (change, bad.text)
@@ -516,24 +495,24 @@ def test_cluster_frame_is_validated(client: TestClient, body: dict[str, str], ru
     assert len(client.get(f"{P}/clusters").json()["items"]) == before
 
 
-def test_demo_synthetic_logs_and_gate(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
+def test_benchmark_logs_and_gate(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
     client.post(f"{P}/clusters/demo")  # idempotent: logs are not duplicated
     listed = client.get(f"{P}/clusters/{CLU}/boreholes").json()
     demo_logs = [b for b in listed["items"] if b["borehole_id"].startswith("bh_demo_")]
-    assert sorted(b["name"] for b in demo_logs) == [f"W{k} (synthetic log)" for k in range(1, 6)]
+    assert sorted(b["name"] for b in demo_logs) == [f"W{k} (software-test log)" for k in range(1, 6)]
     for b in demo_logs:
-        assert b["data_class"] == "synthetic" and b["vertical_datum"] == "LOCAL_SYNTH"
+        assert b["data_class"] == "software_test" and b["vertical_datum"] == "LOCAL_SYNTH"
         assert [iv["lithology_code"] for iv in b["intervals"]][:3] == ["SOIL", "SAP", "FIS"]
         assert all(
-            iv["source_type"] == "synthetic" and iv["confidence_basis"].startswith("not applicable")
+            iv["source_type"] == "software_test" and iv["confidence_basis"].startswith("not applicable")
             for iv in b["intervals"]
         )
-        assert b["intervals"][2]["water_strike_depth_m"] is not None  # synthetic marker inside the fissured layer
+        assert b["intervals"][2]["water_strike_depth_m"] is not None  # test marker inside the fissured layer
     gate = listed["interpolation_gate"]
     assert (
         gate["status"] == "blocked" and gate["n_distinct"] < 30 and "V-SD-01" in {i["rule_id"] for i in gate["issues"]}
     )
-    assert gate["sample_source_types"] == ["synthetic"]
+    assert gate["sample_source_types"] == ["software_test"]
 
 
 def test_polyhedral_vertex_check_in_result(client: TestClient, runs: dict[str, dict]) -> None:  # type: ignore[type-arg]
@@ -553,8 +532,8 @@ def test_voi_default_reproduces_calc02(client: TestClient, runs: dict[str, dict]
     r = client.post(f"{P}/optimization-runs/{rid}/voi", json={})
     assert r.status_code == 200, r.text
     v = r.json()
-    assert v["status"] == "assessed" and v["data_class"] == "synthetic" and v["provenance"] == "derived"
-    assert v["review_status"] == "pending_hydrogeologist_review" and v["is_synthetic"] is True
+    assert v["status"] == "assessed" and v["data_class"] == "software_test" and v["provenance"] == "derived"
+    assert v["review_status"] == "pending_hydrogeologist_review" and v["is_software_test"] is True
     assert round(v["prior"]["expected_loss_m3eq_per_week"], 2) == 509.70 and round(v["evpi_m3eq_per_week"], 2) == 342.27
     acts = {a["action_id"]: a for a in v["actions"]}
     assert (

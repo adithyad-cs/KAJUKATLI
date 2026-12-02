@@ -8,11 +8,12 @@ Field components (all stored, so nothing is hidden):
 * ``plan_drawdown_m``: Σ_i q_i · α(r_i; T, S) — homogeneous Theis superposition (depth-averaged, analytical);
 * ``connection_adjustment_m``: tier-X expert-assumed connection effect. Exact at its receptor; elsewhere a schematic
   Gaussian footprint (labelled as schematic);
-* ``baseline_m``: receptor baselines interpolated by inverse-distance weighting (exact at receptors; synthetic);
+* ``baseline_m``: receptor baselines interpolated by inverse-distance weighting (exact at receptors only);
 * ``drawdown_m``: the sum, shown in the viewer.
 
-Terrain, conceptual layers and boreholes for the demo are SYNTHETIC / CONCEPTUAL orientation data. They are not
-interpreted from field data and are not used by the Phase 1 response model.
+Terrain, conceptual layers and benchmark boreholes are CONCEPTUAL orientation data (software-test values for CALC-01;
+a hypothetical layout elsewhere). They are not interpreted from field data and are not used by the Phase 1 response
+model. A :class:`DisplayFrame` places the same conceptual surfaces around a cluster given in projected metres.
 """
 
 from __future__ import annotations
@@ -70,6 +71,32 @@ class GridSpec:
 
 
 DEFAULT_GRID = GridSpec()
+
+
+@dataclass(frozen=True)
+class DisplayFrame:
+    """Placement of the conceptual terrain/layers for a cluster: local origin (x0, y0) in the cluster CRS, a vertical
+    shift and a gentle east-west tilt (m per m). Conceptual orientation only; the response model does not use it."""
+
+    x0_m: float = 0.0
+    y0_m: float = 0.0
+    dz_m: float = 0.0
+    slope_x: float = 0.0
+
+    def grid(self) -> GridSpec:
+        return GridSpec(origin_x_m=self.x0_m + DEFAULT_GRID.origin_x_m, origin_y_m=self.y0_m + DEFAULT_GRID.origin_y_m)
+
+    def as_dict(self) -> dict[str, float]:
+        return {"x0_m": self.x0_m, "y0_m": self.y0_m, "dz_m": self.dz_m, "slope_x": self.slope_x}
+
+    @staticmethod
+    def from_dict(d: dict[str, Any] | None) -> DisplayFrame:
+        if not d:
+            return DEFAULT_FRAME
+        return DisplayFrame(float(d["x0_m"]), float(d["y0_m"]), float(d.get("dz_m", 0.0)), float(d.get("slope_x", 0.0)))
+
+
+DEFAULT_FRAME = DisplayFrame()
 
 
 @dataclass
@@ -246,10 +273,16 @@ def _provenance(
 DRAWDOWN_LIMITATIONS = [
     "depth-averaged analytical (Theis T0) surface; no layering, fractures or boundaries",
     "weekly end-of-period drawdown; no carry-over between weeks",
-    "baseline interpolated between receptors (inverse-distance), synthetic",
+    "baseline interpolated between receptors (inverse-distance); exact only at receptors",
     "expert-assumed connection effect is exact at its receptor and schematic elsewhere",
     "values near pumping wells are evaluated at a 0.1 m well radius",
 ]
+
+
+def _field_class(scenarios: Any) -> str:
+    """Field data class: software_test when every input scenario is a benchmark value; derived otherwise."""
+    classes = {sc.data_class for sc in scenarios}
+    return "software_test" if classes == {"software_test"} else "derived"
 
 
 def drawdown_surface(
@@ -277,7 +310,7 @@ def drawdown_surface(
         "kfb_version": KFB_VERSION,
         "field_id": _field_id("drawdown", plan_id, scenario.scenario_id, str(grid)),
         "kind": "drawdown_surface",
-        "data_class": "synthetic" if scenario.data_class == "synthetic" else "modelled",
+        "data_class": _field_class([scenario]),
         "geometry": grid.geometry(water_table_masl, crs),
         "arrays": metas,
         "display_array": "drawdown_m",
@@ -333,7 +366,7 @@ def drawdown_envelope(
         "kfb_version": KFB_VERSION,
         "field_id": _field_id("envelope", plan_id, scenario_set.set_id, str(grid)),
         "kind": "drawdown_envelope",
-        "data_class": "synthetic",
+        "data_class": _field_class(scenario_set.scenarios),
         "geometry": grid.geometry(water_table_masl, crs),
         "arrays": metas,
         "display_array": "drawdown_max_m",
@@ -392,7 +425,7 @@ def difference_surface(
         "kfb_version": KFB_VERSION,
         "field_id": _field_id("difference", plan_a, plan_b, scenario.scenario_id, str(grid)),
         "kind": "difference_surface",
-        "data_class": "synthetic",
+        "data_class": _field_class([scenario]),
         "geometry": grid.geometry(water_table_masl, crs),
         "arrays": metas,
         "display_array": "difference_m",
@@ -426,10 +459,10 @@ def difference_surface(
     return FieldBundle(manifest, arrays)
 
 
-# --------------------------------------------------------------------------- synthetic terrain and conceptual geology
+# --------------------------------------------------------------------------- conceptual terrain and geology
 
 CONCEPTUAL_LABEL = (
-    "Conceptual synthetic layering for orientation only: not interpreted from boreholes and not used by "
+    "Conceptual layering for orientation only: not interpreted from boreholes and not used by "
     "the Phase 1 response model"
 )
 
@@ -438,8 +471,10 @@ def _ground(x: FloatArray, y: FloatArray) -> FloatArray:
     return 603.0 + 3.5 * np.sin(x / 260.0) + 2.5 * np.cos(y / 210.0) + 0.004 * (x - 300.0) + 0.003 * (y - 100.0)
 
 
-def _layers(x: FloatArray, y: FloatArray) -> dict[str, FloatArray]:
-    ground = _ground(x, y)
+def _layers(x: FloatArray, y: FloatArray, frame: DisplayFrame = DEFAULT_FRAME) -> dict[str, FloatArray]:
+    x = x - frame.x0_m
+    y = y - frame.y0_m
+    ground = _ground(x, y) + frame.dz_m + frame.slope_x * (x - 260.0)
     base_sap = ground - (14.0 + 4.0 * np.sin((x + y) / 340.0) + 2.0 * np.cos(x / 150.0))
     base_fis = base_sap - (24.0 + 6.0 * np.cos((x - y) / 400.0) + 3.0 * np.sin(y / 180.0))
     water_table = ground - (9.0 + 1.5 * np.sin(x / 300.0) + 1.0 * np.cos(y / 260.0))
@@ -451,9 +486,9 @@ def _layers(x: FloatArray, y: FloatArray) -> dict[str, FloatArray]:
     }
 
 
-def terrain_and_layers(crs: str, grid: GridSpec = DEFAULT_GRID) -> FieldBundle:
+def terrain_and_layers(crs: str, grid: GridSpec = DEFAULT_GRID, frame: DisplayFrame = DEFAULT_FRAME) -> FieldBundle:
     gx, gy = grid.mesh()
-    comps = _layers(gx, gy)
+    comps = _layers(gx, gy, frame)
     metas, arrays = _array_meta(comps, dict.fromkeys(comps, "m_asl"))
     manifest = {
         "kfb_version": KFB_VERSION,
@@ -469,13 +504,13 @@ def terrain_and_layers(crs: str, grid: GridSpec = DEFAULT_GRID) -> FieldBundle:
             "model_version": MODEL_VERSION,
             "engine_version": ENGINE_VERSION,
             "random_seed": None,
-            "labels": ["synthetic", "conceptual"],
+            "labels": ["conceptual"],
             "limitations": [CONCEPTUAL_LABEL],
         },
         "legend": {
             "colormap": "geology",
             "units": "m_asl",
-            "title": "Conceptual layers (synthetic)",
+            "title": "Conceptual layers (orientation only)",
             "units_list": [
                 {"code": "SAP", "name": "Weathered zone / saprolite"},
                 {"code": "FIS", "name": "Fissured (fractured) layer"},
@@ -486,17 +521,21 @@ def terrain_and_layers(crs: str, grid: GridSpec = DEFAULT_GRID) -> FieldBundle:
     return FieldBundle(manifest, arrays)
 
 
-def water_table_at(x: float, y: float) -> float:
-    return float(_layers(np.array([x]), np.array([y]))["water_table_masl"][0])
+def water_table_at(x: float, y: float, frame: DisplayFrame = DEFAULT_FRAME) -> float:
+    return float(_layers(np.array([x]), np.array([y]), frame)["water_table_masl"][0])
 
 
-def mean_water_table(grid: GridSpec = DEFAULT_GRID) -> float:
+def ground_at(x: float, y: float, frame: DisplayFrame = DEFAULT_FRAME) -> float:
+    return float(_layers(np.array([x]), np.array([y]), frame)["ground_masl"][0])
+
+
+def mean_water_table(grid: GridSpec = DEFAULT_GRID, frame: DisplayFrame = DEFAULT_FRAME) -> float:
     gx, gy = grid.mesh()
-    return float(_layers(gx, gy)["water_table_masl"].mean())
+    return float(_layers(gx, gy, frame)["water_table_masl"].mean())
 
 
 def synthetic_boreholes(problem: PlanningProblem) -> dict[str, Any]:
-    """Synthetic borehole logs at each well, sampled from the conceptual layers (consistent by construction)."""
+    """CALC-01 benchmark borehole logs at each well, sampled from the conceptual layers (consistent by construction)."""
     holes = []
     for k, w in enumerate(problem.wells):
         lay = {key: float(v[0]) for key, v in _layers(np.array([w.x_m]), np.array([w.y_m])).items()}
@@ -523,7 +562,7 @@ def synthetic_boreholes(problem: PlanningProblem) -> dict[str, Any]:
                     "unit_name": "Less-weathered basement",
                 }
             )
-        rng = np.random.default_rng(1000 + k)  # deterministic synthetic markers
+        rng = np.random.default_rng(1000 + k)  # deterministic benchmark markers
         strikes = sorted(float(round(v, 1)) for v in rng.uniform(sap + 2.0, min(fis, depth) - 1.0, size=2))
         holes.append(
             {
@@ -539,16 +578,16 @@ def synthetic_boreholes(problem: PlanningProblem) -> dict[str, Any]:
                 "open_interval_mbgl": [w.casing_depth_m, depth],
                 "static_water_level_mbgl": round(ground - lay["water_table_masl"], 2),
                 "intervals": intervals,
-                "water_strikes": [{"depth_mbgl": s, "note": "synthetic water strike"} for s in strikes],
-                "data_class": "synthetic",
+                "water_strikes": [{"depth_mbgl": s, "note": "software-test water strike marker"} for s in strikes],
+                "data_class": "software_test",
             }
         )
     return {
         "kind": "boreholes",
-        "data_class": "synthetic",
+        "data_class": "software_test",
         "boreholes": holes,
         "limitations": [
-            "synthetic logs sampled from the conceptual layering; not field records",
-            "water strikes are synthetic markers, not observed inflows",
+            "software-test logs sampled from the conceptual layering; not field records",
+            "water strikes are test markers, not observed inflows",
         ],
     }

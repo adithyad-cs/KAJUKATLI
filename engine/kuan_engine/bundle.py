@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from .domain import Demand, PlanningProblem, Receptor, ResponseScenario, ScenarioSet, Well
+from .domain import Demand, PlanningProblem, Receptor, ResponseScenario, ScenarioSet, Well, normalize_data_class
 from .units import to_m3_per_week
 from .validation import validate_bundle
 
@@ -64,8 +64,8 @@ def scenario_from_dict(d: dict[str, Any]) -> ResponseScenario:
         alpha=np.array(d["alpha_m_per_m3_per_week"], dtype=float),
         response_method=d["response_method"],
         parameters=dict(d.get("parameters") or {}),
-        calibration_status=d["calibration_status"],
-        data_class=d["data_class"],
+        calibration_status=normalize_data_class(d["calibration_status"]),
+        data_class=normalize_data_class(d["data_class"]),
         uncertainty_method=d.get("uncertainty_method", "unspecified"),
         model_version=d.get("model_version", "0"),
         pumping_pattern=d.get("pumping_pattern", "equivalent_continuous"),
@@ -167,7 +167,7 @@ def bundle_to_problem(bundle: dict[str, Any]) -> tuple[PlanningProblem, dict[str
             pump_rate_m3_per_h=(w.get("pump_rate_m3_per_h") if (w.get("pump_rate_m3_per_h") or 0) > 0 else None),
             allowed_hours_per_week=w.get("allowed_hours_per_week"),
             owner_alias=w.get("owner_alias", ""),
-            data_class=w["data_class"],
+            data_class=normalize_data_class(w["data_class"]),
         )
         for w in bundle["wells"]
     )
@@ -178,7 +178,7 @@ def bundle_to_problem(bundle: dict[str, Any]) -> tuple[PlanningProblem, dict[str
             demand_m3_per_week=to_m3_per_week(by_well[w.well_id]["demand_value"], by_well[w.well_id]["demand_unit"]),
             delivery_factor=float(by_well[w.well_id]["delivery_factor"]),
             source=by_well[w.well_id].get("source", ""),
-            data_class=by_well[w.well_id].get("data_class", "synthetic"),
+            data_class=normalize_data_class(by_well[w.well_id].get("data_class", "software_test")),
         )
         for w in wells
     )
@@ -192,7 +192,7 @@ def bundle_to_problem(bundle: dict[str, Any]) -> tuple[PlanningProblem, dict[str
             baseline_drawdown_m=r.get("baseline_drawdown_m"),
             protected_limit_m=r.get("protected_limit_m"),
             threshold_source=r.get("threshold_source"),
-            data_class=r.get("data_class", "synthetic"),
+            data_class=normalize_data_class(r.get("data_class", "software_test")),
         )
         for r in bundle["receptors"]
     )

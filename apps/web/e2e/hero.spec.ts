@@ -39,7 +39,7 @@ test.describe("desktop", () => {
     }
     expect([...seen]).toEqual(expect.arrayContaining(["reveal", "living", "wells", "composed"]));
     await expect(page.locator("canvas")).toHaveCount(1);
-    await expect(page.getByText(/FIG\. 01 — Synthetic demonstration cluster, not a real site\./)).toBeVisible();
+    await expect(page.getByText(/FIG\. 01 — CALC-01 software-test benchmark cluster, not a real site\./)).toBeVisible();
     await expect(page.getByRole("button", { name: /Pause motion/ })).toBeVisible(); // WCAG 2.2.2: looping motion can be paused
     expect(errors).toEqual([]);
   });
@@ -207,7 +207,7 @@ test.describe("WebGL unavailable", () => {
       } as typeof orig;
     });
     await page.goto("/");
-    await expect(page.getByRole("img", { name: /Static cutaway of the synthetic demonstration cluster/ })).toBeVisible();
+    await expect(page.getByRole("img", { name: /Static cutaway of the CALC-01 software-test benchmark cluster/ })).toBeVisible();
     await expect(page.locator("canvas")).toHaveCount(0);
     await page.getByRole("button", { name: "W4" }).click();
     await expect(page.getByRole("region", { name: DETAILS })).toContainText("Borewell W4");

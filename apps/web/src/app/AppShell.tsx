@@ -1,10 +1,11 @@
-// Global application shell (docs/APPLICATION_UX_SPECIFICATION.md §1): navigation rail, top bar, synthetic banner.
+// Global application shell (docs/APPLICATION_UX_SPECIFICATION.md §1): navigation rail, top bar, cluster switcher and
+// the provenance banner of the selected cluster.
 // Phase gating (status doc §4): only implemented routes appear in the navigation.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 
-import { request, resolveDataMode, snapshotFallbackReason, snapshotMeta, subscribeDataMode, useDataMode } from "../lib/api";
+import { CLUSTER_OPTIONS, request, resolveDataMode, snapshotFallbackReason, snapshotMeta, subscribeDataMode, useDataMode } from "../lib/api";
 import { useCluster } from "../lib/queries";
 import { useWorkspace } from "../lib/store";
 
@@ -44,6 +45,48 @@ function ServiceStatus() {
   return <span className="label-mono text-muted">{health.data ? `Live · ${health.data.database}` : "Connecting…"}</span>;
 }
 
+/** Header select for the built-in clusters (the Davanagere hybrid cluster is the default). */
+function ClusterSwitcher() {
+  const { clusterId, setCluster } = useWorkspace();
+  return (
+    <label className="flex items-center gap-2">
+      <span className="label-mono text-muted">Cluster</span>
+      <select
+        value={clusterId}
+        onChange={(e) => setCluster(e.target.value)}
+        className="rounded-sm border border-hair bg-surface-2 px-2 py-1 text-sm text-main"
+        data-testid="cluster-switcher"
+      >
+        {CLUSTER_OPTIONS.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Provenance banner: always visible, worded per cluster kind (the hybrid cluster's notice comes from the API). */
+function ProvenanceBanner() {
+  const cluster = useCluster();
+  const c = cluster.data;
+  if (!c) return null;
+  const [title, text] =
+    c.cluster_kind === "software_test_benchmark"
+      ? ["Software-test benchmark", "CALC-01 software-test values in a local frame — not field data, not advice."]
+      : c.cluster_kind === "cited_prior_hybrid"
+        ? ["Cited regional priors · hypothetical layout", c.notice ?? ""]
+        : [null, c.notice ?? ""];
+  if (!title && !text) return null;
+  return (
+    <div className="hatched border-b border-hair px-4 py-1.5 text-center" data-testid="provenance-banner">
+      {title ? <span className="label-mono text-warning">{title}</span> : null}
+      <span className="ml-2 text-xs text-muted">{text}</span>
+    </div>
+  );
+}
+
 export function AppShell() {
   const cluster = useCluster();
   const { theme, toggleTheme, forgetRuns } = useWorkspace();
@@ -71,18 +114,14 @@ export function AppShell() {
           <span className="hidden text-sm text-muted md:inline">{cluster.data?.name ?? "Loading cluster…"}</span>
         </div>
         <div className="flex items-center gap-4">
+          <ClusterSwitcher />
           <ServiceStatus />
           <button type="button" onClick={toggleTheme} className="label-mono rounded-sm border border-hair px-2 py-1 text-muted hover:text-main" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}>
             {theme === "dark" ? "Light" : "Dark"} theme
           </button>
         </div>
       </header>
-      {cluster.data?.is_synthetic ? (
-        <div className="hatched border-b border-hair px-4 py-1.5 text-center">
-          <span className="label-mono text-warning">Synthetic demonstration data</span>
-          <span className="ml-2 text-xs text-muted">Software-test values in a local frame — not field data, not advice.</span>
-        </div>
-      ) : null}
+      <ProvenanceBanner />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <nav aria-label="Workspace" className="border-b border-hair bg-surface-1 md:w-56 md:shrink-0 md:border-b-0 md:border-r">
           <ul className="flex gap-1 overflow-x-auto p-2 md:flex-col md:gap-4 md:p-4">

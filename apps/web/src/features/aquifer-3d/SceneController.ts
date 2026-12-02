@@ -271,7 +271,7 @@ export class AquiferScene {
     const { layers, fields, wells, boreholes, receptors } = this.data;
     const L = layers.arrays;
     const bottom = new Float32Array(L.ground_masl!.length).fill(this.zRef);
-    // conceptual layer interfaces (conceptual / synthetic)
+    // conceptual layer interfaces (conceptual orientation surfaces)
     this.add("terrain", this.surface(layers, L.ground_masl!), { color: TOKENS.basement400, opacity: 0.22, clip: true, meta: { field: layers, array: "ground_masl" } });
     this.add("conceptual-layers", this.surface(layers, L.base_saprolite_masl!), { color: TOKENS.saprolite400, opacity: 0.4, clip: true, meta: { field: layers, array: "base_saprolite_masl" } });
     this.add("conceptual-layers", this.surface(layers, L.base_fissured_masl!), { color: TOKENS.fissure400, opacity: 0.4, clip: true, meta: { field: layers, array: "base_fissured_masl" } });
@@ -583,6 +583,6 @@ function describe(layer: string, meta: unknown, pos: [number, number, number], z
       provenance: f.manifest.provenance,
     };
   }
-  if (m.section) return { layer, title: "Section through the conceptual layering", rows: [["Unit", String(m.section)], ["Data class", "conceptual (synthetic orientation model)"]] };
+  if (m.section) return { layer, title: "Section through the conceptual layering", rows: [["Unit", String(m.section)], ["Data class", "conceptual (orientation model, not interpreted)"]] };
   return null;
 }

@@ -1,25 +1,27 @@
-// Server-state hooks (TanStack Query). The demo cluster is seeded idempotently on first use.
+// Server-state hooks (TanStack Query). The selected cluster is seeded idempotently on first use.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, DEMO_CLUSTER_ID } from "./api";
+import { api } from "./api";
 import { useWorkspace } from "./store";
 import type { Formulation, PlanningScenario, Run } from "./types";
 
 export function useCluster() {
+  const clusterId = useWorkspace((s) => s.clusterId);
   return useQuery({
-    queryKey: ["cluster", DEMO_CLUSTER_ID],
+    queryKey: ["cluster", clusterId],
     queryFn: async () => {
-      await api.seedDemo(); // idempotent; in snapshot mode this returns the stored cluster
-      return api.cluster(DEMO_CLUSTER_ID);
+      await api.seedCluster(clusterId); // idempotent; in snapshot mode this returns the stored cluster
+      return api.cluster(clusterId);
     },
     staleTime: Infinity,
   });
 }
 
 export function usePlanningScenarios(enabled = true) {
+  const clusterId = useWorkspace((s) => s.clusterId);
   return useQuery({
-    queryKey: ["planning", DEMO_CLUSTER_ID],
-    queryFn: () => api.planningList(DEMO_CLUSTER_ID),
+    queryKey: ["planning", clusterId],
+    queryFn: () => api.planningList(clusterId),
     enabled,
   });
 }
@@ -47,11 +49,12 @@ export function useRunPlan() {
 
 export function useCreatePlanning() {
   const qc = useQueryClient();
+  const clusterId = useWorkspace((s) => s.clusterId);
   return useMutation({
     mutationFn: async ({ name, overrides }: { name: string; overrides: PlanningScenario["overrides"] }) => {
-      const created = await api.createPlanning(DEMO_CLUSTER_ID, name, overrides);
+      const created = await api.createPlanning(clusterId, name, overrides);
       return api.validatePlanning(created.planning_scenario_id);
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["planning", DEMO_CLUSTER_ID] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["planning", clusterId] }),
   });
 }

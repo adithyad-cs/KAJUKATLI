@@ -30,7 +30,7 @@ export function Poster({ className = "" }: { className?: string }) {
       viewBox="0 0 800 560"
       className={className}
       role="img"
-      aria-label="Static cutaway of the synthetic demonstration cluster: soil, weathered saprolite, fissured layer and basement, the water table in the cut-away quarter and five borewells"
+      aria-label="Static cutaway of the CALC-01 software-test benchmark cluster: soil, weathered saprolite, fissured layer and basement, the water table in the cut-away quarter and five borewells"
     >
       <polygon points={`${pt(B)} ${pt(R)} ${pt(MR)} ${pt(C)} ${pt(ML)} ${pt(L)}`} fill="#4F5A43" />
       {faces.map((f, i) => (

@@ -1,6 +1,15 @@
 // Types mirroring the M1 API responses (services/api/kuan_api). Field names keep the unit suffixes.
 
-export type DataClass = "measured" | "interpreted" | "modelled" | "simulated" | "synthetic" | "conceptual";
+export type DataClass =
+  | "measured"
+  | "interpreted"
+  | "modelled"
+  | "simulated"
+  | "conceptual"
+  | "cited_prior"
+  | "hypothetical"
+  | "derived"
+  | "software_test";
 export type Formulation = "det" | "scn" | "box" | "bud" | "poly" | "fair";
 export type SolverStatus =
   | "optimal"
@@ -58,12 +67,40 @@ export interface Borehole {
   data_class: DataClass;
 }
 
+export type ClusterKind = "software_test_benchmark" | "cited_prior_hybrid" | "user";
+
+export interface RegionalPrior {
+  key: string;
+  label: string;
+  value: string;
+  unit: string | null;
+  source: string;
+}
+
+export interface ProvenanceLabel {
+  key: DataClass;
+  label: string;
+  applies_to: string;
+}
+
 export interface Cluster {
   cluster_id: string;
   name: string;
   crs: string;
-  is_synthetic: boolean;
-  data_class: DataClass;
+  vertical_datum: string | null;
+  is_software_test: boolean;
+  cluster_kind: ClusterKind;
+  data_class: DataClass | null;
+  display_frame: { x0_m: number; y0_m: number; dz_m: number; slope_x: number };
+  regional_priors: RegionalPrior[] | null;
+  layout: {
+    data_class: DataClass;
+    footprint_m: [number, number];
+    wells: { well_id: string; name: string; crop: string; area_ac: number; crop_water_use_mm_per_day: number; pump_hp: number; pump_rate_m3_per_h: number }[];
+    receptors: { receptor_id: string; name: string; ground_rl_msl_m: number; static_depth_mbgl: number; allowed_drawdown_m: number }[];
+    notes: string[];
+  } | null;
+  provenance_labels: ProvenanceLabel[];
   wells: Well[];
   receptors: Receptor[];
   scenario_sets: { set_id: string; name: string; role: string; nominal_scenario_id: string | null; scenario_count: number }[];
@@ -193,7 +230,7 @@ export interface Run {
   solver_message: string;
   created_at: string;
   input_snapshot_hash: string;
-  is_synthetic: boolean;
+  is_software_test: boolean;
   data_class: DataClass;
   scenario_set_id: string;
   scenario_set_name: string;
@@ -248,7 +285,7 @@ export interface PolyhedralSummary {
   vertex_check: Record<string, VertexCheck> | null;
 }
 
-export type SourceType = "observed" | "interpreted" | "synthetic";
+export type SourceType = "observed" | "interpreted" | "hypothetical" | "software_test";
 
 export interface BoreholeIntervalOut {
   seq: number;
@@ -385,7 +422,7 @@ export interface VoiResult {
   base_run_note: string | null;
   analysis_hash: string;
   computed_at: string;
-  is_synthetic: boolean;
+  is_software_test: boolean;
 }
 
 export interface SweepPoint {
@@ -447,7 +484,7 @@ export interface SceneLayer {
 export interface SceneManifest {
   scene_key: string;
   cluster_id: string;
-  is_synthetic: boolean;
+  is_software_test: boolean;
   crs: string;
   vertical_exaggeration_default: number;
   run: { run_id: string; formulation: Formulation; formulation_label: string; solver_status: SolverStatus };

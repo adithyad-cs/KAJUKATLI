@@ -31,19 +31,19 @@ describe("Landing (AT-LP-02, AT-LP-03, AT-LP-06)", () => {
     expect(cta.getAttribute("href")).toBe("/app/overview");
     expect(screen.getByRole("link", { name: "Explore the method →" }).getAttribute("href")).toBe("#method");
     // jsdom has no WebGL: the static cutaway and its caption replace the 3D scene
-    expect(screen.getByRole("img", { name: /Static cutaway of the synthetic demonstration cluster/ })).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Static cutaway of the CALC-01 software-test benchmark cluster/ })).toBeTruthy();
     expect(screen.getByText(/3D unavailable on this device\)\. Not a real site; layering conceptual\./)).toBeTruthy();
     expect(screen.getByText(/What KUAN will not claim/)).toBeTruthy();
   });
 
-  it("lets keyboard and touch users inspect every object without the 3D scene (engine values, labelled synthetic)", () => {
+  it("lets keyboard and touch users inspect every object without the 3D scene (engine values, labelled software-test)", () => {
     renderLanding();
     const legend = screen.getByRole("navigation", { name: "Inspect the cutaway" });
     expect(legend.querySelectorAll("button")).toHaveLength(13); // 5 layers + water table + 5 wells + 2 receptors
     fireEvent.click(screen.getByRole("button", { name: "W2" }));
     const panel = screen.getByRole("region", { name: /Details of the selected/ });
     expect(panel.textContent).toContain("Borewell W2");
-    expect(panel.textContent).toContain("Synthetic");
+    expect(panel.textContent).toContain("Software test");
     expect(panel.textContent).toContain("0.0 m³/week — curtailed to protect receptors");
     expect(panel.textContent).toContain("541.2 m³/week"); // deterministic plan, for comparison
     fireEvent.click(screen.getByRole("button", { name: "R2" }));

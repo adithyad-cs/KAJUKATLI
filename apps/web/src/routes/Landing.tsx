@@ -1,4 +1,4 @@
-// Landing route `/` (docs/LANDING_PAGE_AND_MOTION_SPEC.md). Interactive cutaway of the synthetic demonstration cluster →
+// Landing route `/` (docs/LANDING_PAGE_AND_MOTION_SPEC.md). Interactive cutaway of the CALC-01 software-test benchmark cluster →
 // ENTER KUAN (camera dive into the aquifer) → the real application at /app/overview.
 import { AnimatePresence, motion, type Transition } from "motion/react";
 import {
@@ -152,7 +152,7 @@ export default function Landing() {
   const onDiveDone = useCallback(() => void finish(), [finish]);
   const onContextLost = useCallback(() => setSceneFailed(true), []);
 
-  // Links activate on Enter natively; Space gets the same behaviour (and no page scroll) through a synthetic click,
+  // Links activate on Enter natively; Space gets the same behaviour (and no page scroll) through a programmatic click,
   // so keyboard, Space and pointer all run the identical ENTER flow (prefetch, dive, context release, navigation).
   const onEnterKey = (e: KeyboardEvent<HTMLAnchorElement>) => {
     if (e.key !== " " && e.code !== "Space") return;
@@ -304,7 +304,7 @@ export default function Landing() {
                 Explore the method →
               </a>
               <span id="enter-desc" className="sr-only">
-                Opens the KUAN workspace with the synthetic demonstration cluster.
+                Opens the KUAN workspace (Davanagere hybrid cluster by default; the CALC-01 benchmark stays selectable).
               </span>
             </motion.div>
           </div>
@@ -318,8 +318,8 @@ export default function Landing() {
             </div>
             <p className="label-mono max-w-[46rem] text-[10px] leading-relaxed text-muted md:text-right">
               {showScene
-                ? "FIG. 01 — Synthetic demonstration cluster, not a real site. Layering conceptual · wells and receptors synthetic · drawdown modelled by the KUAN engine (scenario-robust plan, nominal response) · vertical scale ×4, drawdown ×8 · motion illustrative."
-                : "FIG. 01 — Static cutaway of the synthetic demonstration cluster (3D unavailable on this device). Not a real site; layering conceptual."}
+                ? "FIG. 01 — CALC-01 software-test benchmark cluster, not a real site. Layering conceptual · wells and receptors software-test values · drawdown modelled by the KUAN engine (scenario-robust plan, nominal response) · vertical scale ×4, drawdown ×8 · motion illustrative."
+                : "FIG. 01 — Static cutaway of the CALC-01 software-test benchmark cluster (3D unavailable on this device). Not a real site; layering conceptual."}
             </p>
           </div>
         </motion.div>
@@ -329,7 +329,7 @@ export default function Landing() {
           tabIndex={0}
           role="application"
           aria-roledescription="interactive 3D scene"
-          aria-label="Cutaway of the synthetic demonstration cluster"
+          aria-label="Cutaway of the CALC-01 software-test benchmark cluster"
           aria-describedby="hero-help"
           // On phones the canvas is only the top band, so the details panel below it never overlaps WebGL; the dive takes the full screen.
           className={`absolute inset-x-0 top-0 z-0 touch-pan-y select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus)] ${entering ? "h-svh" : "h-[50svh] md:h-svh"}`}
@@ -463,7 +463,7 @@ export default function Landing() {
               "No pump control, quotas or enforcement. The software proposes; people decide.",
               "No measured water savings or yield gains without a valid comparison.",
               "No fracture connections inferred from distance or maps.",
-              "The demonstration data are synthetic; field use needs pumping tests, consent and expert review.",
+              "The demonstration data are software-test values or cited regional priors on a hypothetical layout; field use needs pumping tests, consent and expert review.",
             ].map((t) => (
               <li key={t} className="border-l-2 border-hair pl-4">
                 {t}

@@ -5,15 +5,15 @@ Rules (rule IDs are stable; blockers stop ingestion, warnings are stored with th
 * V-BH-01  interval depths: 0 ≤ from < to, within the total depth; intervals sorted and not overlapping.
 * V-BH-02  lithology code and weathering class from the controlled vocabularies.
 * V-BH-03  water strike inside its interval.
-* V-BH-04  provenance: source_type ∈ {observed, interpreted, synthetic}; confidence ∈ [0, 1]; interpreted intervals name
+* V-BH-04  provenance: source_type ∈ {observed, interpreted, hypothetical, software_test}; confidence ∈ [0, 1]; interpreted intervals name
            a (pseudonymous) interpreter_id.
 * V-BH-05  gaps between logged intervals (warning: not interpolated, shown as unlogged).
 * V-CRS-01 horizontal CRS required: ``EPSG:<code>`` for real data; the local frame ``KUAN-LOCAL-SYNTH`` only for
-           all-synthetic records.
+           all-software-test (CALC-01 benchmark) records.
 * V-CRS-02 the borehole CRS must equal the cluster CRS. KUAN never reprojects silently; reproject with a documented tool
            before ingestion and record it.
 * V-CRS-03 coordinates must be plausible for the declared CRS (supported codes: EPSG:4326, EPSG:32643, EPSG:32644).
-* V-VD-01  vertical datum required for the collar elevation, from the controlled list; LOCAL_SYNTH only for synthetic.
+* V-VD-01  vertical datum required for the collar elevation, from the controlled list; LOCAL_SYNTH only for the software-test benchmark.
 * V-VD-02  one vertical datum per cluster; mixed datums are rejected (no silent conversion).
 
 Depths are metres below ground level (mbgl) along the borehole, assumed vertical (no deviation survey in Phase 2).
@@ -28,9 +28,20 @@ from typing import Literal
 
 from ..validation import Issue
 
-SourceType = Literal["observed", "interpreted", "synthetic"]
-SOURCE_TYPES: tuple[str, ...] = ("observed", "interpreted", "synthetic")
-SOURCE_DATA_CLASS = {"observed": "measured", "interpreted": "interpreted", "synthetic": "synthetic"}
+SourceType = Literal["observed", "interpreted", "hypothetical", "software_test"]
+SOURCE_TYPES: tuple[str, ...] = ("observed", "interpreted", "hypothetical", "software_test")
+SOURCE_DATA_CLASS = {
+    "observed": "measured",
+    "interpreted": "interpreted",
+    "hypothetical": "hypothetical",
+    "software_test": "software_test",
+}
+LEGACY_SOURCE_TYPES = {"synthetic": "software_test"}  # stored before 2026-12-01; accepted on input, never emitted
+
+
+def normalize_source_type(value: str) -> str:
+    return LEGACY_SOURCE_TYPES.get(value, value)
+
 
 # Controlled vocabulary for the hard-rock conceptual model (HYDROGEOLOGY_MODEL layers) plus common log entries.
 LITHOLOGY_CODES: dict[str, str] = {
@@ -65,7 +76,7 @@ VERTICAL_DATUMS: dict[str, str] = {
     "EGM96": "EGM96 geoid heights",
     "MSL_SOI": "mean sea level, Survey of India levelling",
     "WGS84_ELLIPSOID": "WGS 84 ellipsoidal heights",
-    "LOCAL_SYNTH": "local synthetic datum (synthetic data only)",
+    "LOCAL_SYNTH": "local benchmark datum (CALC-01 software-test data only)",
 }
 _EPSG = re.compile(r"^EPSG:(\d{4,5})$")
 
@@ -96,8 +107,10 @@ class Borehole:
     intervals: tuple[BoreholeInterval, ...] = field(default_factory=tuple)
 
     @property
-    def is_synthetic(self) -> bool:
-        return bool(self.intervals) and all(iv.source_type == "synthetic" for iv in self.intervals)
+    def is_software_test(self) -> bool:
+        return bool(self.intervals) and all(
+            normalize_source_type(iv.source_type) == "software_test" for iv in self.intervals
+        )
 
 
 def _blocker(rule: str, bid: str | None, fld: str | None, message: str, fix: str) -> Issue:
@@ -109,7 +122,7 @@ def _warning(rule: str, bid: str | None, fld: str | None, message: str, fix: str
 
 
 def parse_crs(crs: str | None) -> int | None:
-    """EPSG code of ``EPSG:<code>``; None for the synthetic frame. Raises ValueError for anything else."""
+    """EPSG code of ``EPSG:<code>``; None for the benchmark frame. Raises ValueError for anything else."""
     if crs == SYNTHETIC_FRAME:
         return None
     m = _EPSG.match(crs or "")
@@ -131,13 +144,13 @@ def _crs_issues(bh: Borehole, cluster_crs: str) -> list[Issue]:
     except ValueError as exc:
         return [_blocker("V-CRS-01", bid, "crs", str(exc), "Declare the CRS as EPSG:<code>")]
     out: list[Issue] = []
-    if code is None and not bh.is_synthetic:
+    if code is None and not bh.is_software_test:
         out.append(
             _blocker(
                 "V-CRS-01",
                 bid,
                 "crs",
-                f"{SYNTHETIC_FRAME} is reserved for synthetic records; this borehole has observed or interpreted intervals",
+                f"{SYNTHETIC_FRAME} is reserved for software-test benchmark records; this borehole has other intervals",
                 "Give the real coordinates with an EPSG code",
             )
         )
@@ -213,13 +226,13 @@ def _datum_issues(bh: Borehole) -> list[Issue]:
                 f"Use one of {sorted(VERTICAL_DATUMS)}",
             )
         ]
-    if bh.vertical_datum == "LOCAL_SYNTH" and not bh.is_synthetic:
+    if bh.vertical_datum == "LOCAL_SYNTH" and not bh.is_software_test:
         return [
             _blocker(
                 "V-VD-01",
                 bid,
                 "vertical_datum",
-                "LOCAL_SYNTH is reserved for synthetic records",
+                "LOCAL_SYNTH is reserved for software-test benchmark records",
                 "Use a real vertical datum",
             )
         ]
@@ -321,7 +334,7 @@ def _interval_issues(bh: Borehole) -> list[Issue]:
                     "Record the strike in the interval that contains it",
                 )
             )
-        if iv.source_type not in SOURCE_TYPES:
+        if normalize_source_type(iv.source_type) not in SOURCE_TYPES:
             out.append(
                 _blocker(
                     "V-BH-04",
@@ -354,9 +367,9 @@ def validate_borehole(bh: Borehole, cluster_crs: str) -> list[Issue]:
 
 
 def validate_cluster_frame(crs: str | None, vertical_datum: str | None) -> list[Issue]:
-    """Rules for creating a (non-synthetic) cluster: an explicit, supported EPSG CRS and a real vertical datum.
+    """Rules for creating a cluster: an explicit, supported EPSG CRS and a real vertical datum.
 
-    The synthetic frame and datum are reserved for the synthetic demonstration cluster; nothing is reprojected."""
+    The benchmark frame and datum are reserved for the CALC-01 software-test benchmark; nothing is reprojected."""
 
     def block(rule: str, fld: str, message: str, fix: str) -> Issue:
         return Issue(rule, "blocker", "cluster", None, fld, message, fix)
@@ -369,7 +382,7 @@ def validate_cluster_frame(crs: str | None, vertical_datum: str | None) -> list[
             block(
                 "V-CRS-01",
                 "crs",
-                f"{SYNTHETIC_FRAME} is reserved for the synthetic demonstration cluster",
+                f"{SYNTHETIC_FRAME} is reserved for the CALC-01 software-test benchmark",
                 "Declare the real CRS as EPSG:<code>",
             )
         )
@@ -408,7 +421,12 @@ def validate_cluster_frame(crs: str | None, vertical_datum: str | None) -> list[
         )
     elif vertical_datum == "LOCAL_SYNTH":
         out.append(
-            block("V-VD-01", "vertical_datum", "LOCAL_SYNTH is reserved for synthetic records", "Use a real datum")
+            block(
+                "V-VD-01",
+                "vertical_datum",
+                "LOCAL_SYNTH is reserved for software-test benchmark records",
+                "Use a real datum",
+            )
         )
     return out
 

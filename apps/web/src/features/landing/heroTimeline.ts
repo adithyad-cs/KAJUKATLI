@@ -2,7 +2,7 @@
 // A — arrival: the camera approaches the terrain out of darkness.
 // B — reveal: the north-east quarter lifts away and the layers light up from the top down.
 // C — living aquifer: the water table rises into place.
-// D — borewells: the five synthetic wells drill in.
+// D — borewells: the five benchmark wells drill in.
 // Pumping: the robust plan's drawdown cones deepen and pumps start; then the composed hero holds with gentle motion.
 export const TIMELINE = {
   arrival: [0, 3.6],

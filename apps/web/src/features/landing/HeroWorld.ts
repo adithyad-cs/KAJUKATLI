@@ -1,6 +1,6 @@
-// The landing hero's three.js scene: a cutaway block of the synthetic demonstration cluster, built from the engine's
+// The landing hero's three.js scene: a cutaway block of the CALC-01 software-test benchmark cluster, built from the engine's
 // exported surfaces, wells and modelled drawdown (heroData.ts). Plain class: React only mounts it (HeroScene.tsx).
-// Layering is conceptual; wells and receptors are synthetic; drawdown is modelled (exaggerated for display); all motion
+// Layering is conceptual; wells and receptors are software-test values; drawdown is modelled (exaggerated for display); all motion
 // (shimmer, pumping pulses, particles drifting to the pumping well) is illustrative and captioned as such.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";

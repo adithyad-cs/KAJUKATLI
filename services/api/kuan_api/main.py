@@ -2,7 +2,7 @@
 
     uv run uvicorn kuan_api.main:app --app-dir services/api --port 8000
 
-Authentication is not implemented in M1: all routes operate on synthetic demo data in public-demo mode
+Authentication is not implemented in M1: all routes operate on software-test and hypothetical demo data in public-demo mode
 (see docs/PROJECT_STATUS_AND_ACCEPTANCE_GATES.md §2).
 """
 
@@ -125,7 +125,7 @@ class BoreholeIntervalIn(BaseModel):
     weathering_class: str | None = Field(None, max_length=4)
     fracture_observed: bool | None = None
     water_strike_depth_m: float | None = None
-    source_type: str = Field(..., max_length=12, description="observed | interpreted | synthetic")
+    source_type: str = Field(..., max_length=16, description="observed | interpreted | hypothetical | software_test")
     confidence: float = Field(..., description="0–1")
     interpreter_id: str | None = Field(
         None, max_length=64, description="pseudonymous; required for interpreted intervals"
@@ -136,7 +136,9 @@ class BoreholeIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     x: float = Field(..., description="original coordinate in `crs` (never reprojected)")
     y: float
-    crs: str | None = Field(None, max_length=64, description="EPSG:<code>; KUAN-LOCAL-SYNTH only for synthetic records")
+    crs: str | None = Field(
+        None, max_length=64, description="EPSG:<code>; KUAN-LOCAL-SYNTH only for software-test records"
+    )
     ground_elevation_m: float | None = None
     vertical_datum: str | None = Field(None, max_length=32)
     total_depth_m: float | None = None
@@ -144,7 +146,7 @@ class BoreholeIn(BaseModel):
 
 
 class ClusterIn(BaseModel):
-    """A non-synthetic cluster frame. The CRS and vertical datum are stored as given; nothing is reprojected."""
+    """A user cluster frame. The CRS and vertical datum are stored as given; nothing is reprojected."""
 
     name: str = Field(..., min_length=1, max_length=200)
     crs: str | None = Field(
@@ -222,7 +224,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="KUAN API",
         version="0.1.0",
         lifespan=lifespan,
-        description="M1 subset. All demo data is SYNTHETIC. The software proposes; people decide.",
+        description="M1 subset. Demo data is software-test (CALC-01) or cited priors on a hypothetical layout (Davanagere hybrid); nothing is a field record. The software proposes; people decide.",
     )
     app.state.service = service
     app.add_exception_handler(Problem, problem_handler)
@@ -294,11 +296,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "model_version": MODEL_VERSION,
             "software": software_versions(),
             "modflow6": None,
-            "schema_revision": "0003_m2_cluster_frame",
+            "schema_revision": "0004_provenance_vocabulary",
             "environment": settings.kuan_env,
             "database": db.engine.dialect.name,
             "job_executor": settings.job_executor,
-            "auth": "not implemented in M1 (public synthetic demo only)",
+            "auth": "not implemented in M1 (public demo data only)",
         }
 
     @app.get(f"{p}/problems/{{code}}", tags=["platform"])
@@ -309,6 +311,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post(f"{p}/clusters/demo", tags=["clusters"], status_code=200)
     def seed_demo(response: Response) -> dict[str, Any]:
         out = service.seed_demo()
+        response.status_code = 201 if out["created"] else 200
+        return out
+
+    @app.post(f"{p}/clusters/davanagere-hybrid", tags=["clusters"], status_code=200)
+    def seed_davanagere(response: Response) -> dict[str, Any]:
+        """Davanagere hybrid scenario cluster: cited CGWB/NAQUIM regional priors applied to a hypothetical 500 m
+        layout (idempotent: 201 when created, 200 when it already exists)."""
+        out = service.seed_davanagere()
         response.status_code = 201 if out["created"] else 200
         return out
 

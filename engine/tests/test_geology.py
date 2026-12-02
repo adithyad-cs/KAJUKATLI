@@ -55,7 +55,10 @@ def _rules(issues: list) -> set[str]:  # type: ignore[type-arg]
 
 
 def _synthetic_bh(**kw: object) -> Borehole:
-    ivs = (_iv(0.0, 10.0, "SAP", "synthetic", confidence=1.0), _iv(10.0, 40.0, "BAS", "synthetic", confidence=1.0))
+    ivs = (
+        _iv(0.0, 10.0, "SAP", "software_test", confidence=1.0),
+        _iv(10.0, 40.0, "BAS", "software_test", confidence=1.0),
+    )
     return _bh(crs=SYNTHETIC_FRAME, x=120.0, y=80.0, vertical_datum="LOCAL_SYNTH", intervals=ivs, **kw)
 
 
@@ -68,7 +71,7 @@ def test_valid_observed_log_has_no_issues() -> None:
 
 def test_valid_synthetic_log_in_the_synthetic_frame() -> None:
     bh = _synthetic_bh()
-    assert bh.is_synthetic
+    assert bh.is_software_test
     assert validate_borehole(bh, SYNTHETIC_FRAME) == []
 
 
@@ -270,3 +273,11 @@ def test_borehole_datum_must_match_the_cluster_datum() -> None:
 def test_gate_status_field() -> None:
     assert interpolation_gate(_grid(6, 5)).as_dict()["status"] == "allowed"
     assert interpolation_gate(_grid(6, 5)[:29]).as_dict()["status"] == "blocked"
+
+
+def test_legacy_synthetic_source_type_is_read_as_software_test() -> None:
+    """Rows stored before the vocabulary change carry source_type 'synthetic'; they still validate (never emitted)."""
+    ivs = (_iv(0.0, 10.0, "SAP", "synthetic", confidence=1.0), _iv(10.0, 40.0, "BAS", "synthetic", confidence=1.0))
+    bh = _bh(crs=SYNTHETIC_FRAME, x=120.0, y=80.0, vertical_datum="LOCAL_SYNTH", intervals=ivs)
+    assert bh.is_software_test
+    assert validate_borehole(bh, SYNTHETIC_FRAME) == []

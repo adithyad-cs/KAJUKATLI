@@ -1,4 +1,4 @@
-"""The landing hero shows only engine outputs for the synthetic demo cluster (docs/LANDING_PAGE_AND_MOTION_SPEC.md §1)."""
+"""The landing hero shows only engine outputs for the CALC-01 software-test benchmark (docs/LANDING_PAGE_AND_MOTION_SPEC.md §1)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def test_hero_values_are_the_demo_plans() -> None:
     d = hero_scene_data()
     assert d["format"] == HERO_FORMAT
     assert [w["name"] for w in d["wells"]] == ["W1", "W2", "W3", "W4", "W5"]
-    assert {w["data_class"] for w in d["wells"]} == {"synthetic"}
+    assert {w["data_class"] for w in d["wells"]} == {"software_test"}
     assert d["layers"]["data_class"] == "conceptual"
     assert d["plan"]["drawdown_data_class"] == "modelled"
     # The trade-off the hero shows: the robust plan curtails W2, which the deterministic plan pumps.

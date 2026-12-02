@@ -153,11 +153,20 @@ export default function Scenarios() {
         )}
       </Panel>
 
-      <Panel title="Documented response ensemble" figure="TAB. 05" actions={optSet ? <DataClassBadge cls={optSet.scenarios[0]?.data_class ?? "synthetic"} /> : null}>
-        <Callout tone="synthetic" title="Synthetic software-test values">
-          Theis (tier T0) coefficients for T × S × connection hypothesis. They are not regional estimates for Davanagere or Karnataka; real ranges come from
-          pumping tests and expert review. The expert-assumed H2 hypothesis multiplies the W2 → R2 coefficient by 1.8.
-        </Callout>
+      <Panel title="Documented response ensemble" figure="TAB. 05" actions={optSet?.scenarios[0] ? <DataClassBadge cls={optSet.scenarios[0].data_class} /> : null}>
+        {cluster.data.is_software_test ? (
+          <Callout tone="provenance" title="Software-test benchmark values">
+            Theis (tier T0) coefficients for T × S × connection hypothesis. They are not regional estimates for Davanagere or Karnataka; real ranges come
+            from pumping tests and expert review. The expert-assumed H2 hypothesis multiplies the W2 → R2 coefficient by 1.8.
+          </Callout>
+        ) : (
+          <Callout tone="provenance" title="Derived from cited regional priors">
+            Theis (tier T0) coefficients computed forward — no curve fitting — from cited CGWB/NAQUIM regional ranges and exact distances in the projected
+            frame. 171 m²/day is the cited exploratory-well transmissivity; 20 and 60 m²/day are grid points chosen inside the cited range; S spans the cited
+            fractured-zone (0.002) to weathered-zone (0.02) values. Not calibrated to any well. The expert-assumed H2 hypothesis multiplies the W2 → R2
+            coefficient by 1.8.
+          </Callout>
+        )}
         <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable table">
           <table className="w-full border-collapse text-sm">
             <thead>

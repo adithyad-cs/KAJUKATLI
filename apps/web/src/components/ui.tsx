@@ -36,18 +36,37 @@ const CLASS_CODES: Record<DataClass, string> = {
   interpreted: "I",
   modelled: "MOD",
   simulated: "SIM",
-  synthetic: "SYN",
   conceptual: "C",
+  cited_prior: "PRIOR",
+  hypothetical: "HYP",
+  derived: "DER",
+  software_test: "TEST",
 };
+
+/** Plain-language names of the data classes (shown in titles, screen-reader text and legends). */
+export const CLASS_NAMES: Record<DataClass, string> = {
+  measured: "measured",
+  interpreted: "interpreted",
+  modelled: "modelled",
+  simulated: "simulated",
+  conceptual: "conceptual",
+  cited_prior: "cited regional prior",
+  hypothetical: "hypothetical layout",
+  derived: "derived",
+  software_test: "software-test benchmark",
+};
+
+/** Classes that are not field evidence and are marked in the warning tone. */
+const NOT_FIELD: DataClass[] = ["software_test", "hypothetical"];
 
 export function DataClassBadge({ cls }: { cls: DataClass }) {
   return (
     <span
-      className={`label-mono inline-flex items-center gap-1 rounded-xs border px-1.5 py-0.5 ${cls === "synthetic" ? "border-warning text-warning" : "border-hair text-muted"}`}
-      title={`Data class: ${cls}`}
+      className={`label-mono inline-flex items-center gap-1 rounded-xs border px-1.5 py-0.5 ${NOT_FIELD.includes(cls) ? "border-warning text-warning" : "border-hair text-muted"}`}
+      title={`Data class: ${CLASS_NAMES[cls] ?? cls}`}
     >
-      {CLASS_CODES[cls]}
-      <span className="sr-only"> ({cls})</span>
+      {CLASS_CODES[cls] ?? cls}
+      <span className="sr-only"> ({CLASS_NAMES[cls] ?? cls})</span>
     </span>
   );
 }
@@ -77,10 +96,10 @@ export function StatusChip({ status, label }: { status: string; label?: string }
   );
 }
 
-export function Callout({ tone = "info", title, children }: { tone?: "info" | "warning" | "danger" | "synthetic"; title?: string; children: ReactNode }) {
-  const border = { info: "border-accent", warning: "border-warning", danger: "border-danger", synthetic: "border-warning" }[tone];
+export function Callout({ tone = "info", title, children }: { tone?: "info" | "warning" | "danger" | "provenance"; title?: string; children: ReactNode }) {
+  const border = { info: "border-accent", warning: "border-warning", danger: "border-danger", provenance: "border-warning" }[tone];
   return (
-    <div role={tone === "danger" ? "alert" : "note"} className={`border-l-2 ${border} ${tone === "synthetic" ? "hatched" : ""} bg-surface-1 px-4 py-3 text-sm`}>
+    <div role={tone === "danger" ? "alert" : "note"} className={`border-l-2 ${border} ${tone === "provenance" ? "hatched" : ""} bg-surface-1 px-4 py-3 text-sm`}>
       {title ? <p className="mb-1 font-semibold text-main">{title}</p> : null}
       <div className="text-muted">{children}</div>
     </div>

@@ -19,7 +19,7 @@ import { isDrag } from "./heroGesture";
 import { INTRO_END, phaseAt, staggerProgress, TIMELINE, windowProgress } from "./heroTimeline";
 
 describe("hero data (exported by the engine; nothing recomputed in the browser)", () => {
-  it("contains the synthetic demo cluster with the robust plan's trade-off", () => {
+  it("contains the CALC-01 benchmark cluster with the robust plan's trade-off", () => {
     expect(HERO.format).toBe("kuan-hero-scene/1");
     expect(HERO.wells.map((w) => w.name)).toEqual(["W1", "W2", "W3", "W4", "W5"]);
     const w2 = HERO.wells[1]!;
@@ -61,7 +61,7 @@ describe("hero data (exported by the engine; nothing recomputed in the browser)"
 
   it("labels every value with its unit and data class", () => {
     const well = infoFor("well:wel_W4")!;
-    expect(well.dataClass).toBe("synthetic");
+    expect(well.dataClass).toBe("software_test");
     expect(well.facts.find(([k]) => k === "Total depth")?.[1]).toBe("101 m");
     const aquifer = infoFor("aquifer", { x: 650, y: 400 })!;
     expect(aquifer.dataClass).toBe("modelled");

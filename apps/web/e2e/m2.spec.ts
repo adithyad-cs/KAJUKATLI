@@ -1,12 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { BENCHMARK, selectCluster } from "./clusters";
+
 // M2 / Phase 3 journeys on the engine (live stack, or the offline snapshot via KUAN_E2E_BASE_URL):
 // P-POLY against P-SCN / P-BOX, the N < 30 borehole gate, the EVSI "what to measure next" ranking, and offline guarantees.
 const LOCAL = new Set(["127.0.0.1", "localhost"]);
 const ROUTES = ["/", "/app/overview", "/app/scenarios", "/app/optimization", "/app/compare", "/app/aquifer", "/app/evidence"];
 
 test("P-POLY preset: run, vertex verification, one-click comparison with P-SCN and P-BOX", async ({ page }) => {
+  await selectCluster(page, BENCHMARK); // CALC-01 golden values
   await page.goto("/app/optimization");
   await page.getByText("Polyhedral-robust", { exact: true }).click();
   await expect(page.getByTestId("poly-preset")).toContainText("Pairwise coupling caps");
@@ -27,7 +30,8 @@ test("P-POLY preset: run, vertex verification, one-click comparison with P-SCN a
   await expect(violations).toContainText("in-sample");
 });
 
-test("Evidence: synthetic logs, the N < 30 gate and the EVSI ranking (no 3D on this screen)", async ({ page }) => {
+test("Evidence: software-test logs, the N < 30 gate and the EVSI ranking (no 3D on this screen)", async ({ page }) => {
+  await selectCluster(page, BENCHMARK); // CALC-02 golden values
   await page.goto("/app/evidence");
   const gate = page.getByTestId("interpolation-gate");
   await expect(gate).toContainText("interpolation blocked", { timeout: 30_000 });
@@ -37,7 +41,7 @@ test("Evidence: synthetic logs, the N < 30 gate and the EVSI ranking (no 3D on t
   const logs = page.getByTestId("borehole-log");
   expect(await logs.count()).toBeGreaterThanOrEqual(5);
   await logs.first().locator("summary").click();
-  await expect(logs.first().getByRole("region")).toContainText("synthetic");
+  await expect(logs.first().getByRole("region")).toContainText("software test");
   await expect(logs.first().getByRole("region")).toContainText("SAP");
   await expect(page.locator("canvas")).toHaveCount(0); // single-WebGL-context discipline: none here
 

@@ -1,10 +1,10 @@
-// Landing hero data: a dramatised view of the synthetic demonstration cluster (docs/LANDING_PAGE_AND_MOTION_SPEC.md §1).
+// Landing hero data: a dramatised view of the CALC-01 software-test benchmark cluster (docs/LANDING_PAGE_AND_MOTION_SPEC.md §1).
 // Every value shown in the hero comes from hero-scene.json, which scripts/export_hero_scene.py writes from the engine
-// (kuan_engine.synthetic.hero_scene); engine/tests/test_hero_scene.py fails if the file goes stale. Nothing here
+// (kuan_engine hero_scene module); engine/tests/test_hero_scene.py fails if the file goes stale. Nothing here
 // recomputes the science: this module only maps coordinates, samples the exported grids and formats labels.
 import raw from "./hero-scene.json";
 
-export type DataClass = "synthetic" | "conceptual" | "modelled";
+export type DataClass = "software_test" | "conceptual" | "modelled";
 
 export interface HeroInterval {
   from_mbgl: number;
@@ -31,7 +31,7 @@ export interface HeroWell {
   robust_limited_by: string;
   deterministic_pumping_m3_per_week: number;
   deterministic_limited_by: string;
-  data_class: "synthetic";
+  data_class: "software_test";
 }
 
 export interface HeroReceptor {
@@ -45,7 +45,7 @@ export interface HeroReceptor {
   robust_nominal_drawdown_m: number | null;
   robust_worst_drawdown_m: number | null;
   binding: boolean;
-  data_class: "synthetic";
+  data_class: "software_test";
 }
 
 export interface HeroSceneData {
@@ -185,8 +185,8 @@ export const LAYERS: { id: LayerId; name: string; short: string; role: string; d
     id: "ground",
     name: "Ground surface",
     short: "Ground",
-    role: "Synthetic terrain of the demonstration cluster. The field plots are illustrative texture, not mapped land use.",
-    dataClass: "synthetic",
+    role: "Software-test terrain of the benchmark cluster. The field plots are illustrative texture, not mapped land use.",
+    dataClass: "software_test",
   },
   {
     id: "soil",
@@ -264,16 +264,16 @@ export function wellInfo(w: HeroWell): HeroInfo {
   return {
     id: wellId(w),
     title: `Borewell ${w.name}`,
-    kicker: "Synthetic borewell",
-    dataClass: "synthetic",
+    kicker: "Benchmark borewell",
+    dataClass: "software_test",
     summary: `${fmt(w.total_depth_m, 0)} m deep, cased to ${fmt(w.casing_depth_m, 0)} m, open below into the fissured layer; reaches the ${deepest.toLowerCase()}.`,
     facts: [
       ["Total depth", `${fmt(w.total_depth_m, 0)} m`],
       ["Casing / open interval", `0–${fmt(w.casing_depth_m, 0)} m / ${fmt(w.casing_depth_m, 0)}–${fmt(w.total_depth_m, 0)} m`],
       ["Pump depth", `${fmt(w.pump_depth_m, 0)} m`],
       ["Static water level", `${fmt(w.static_water_level_mbgl, 1)} m below ground`],
-      ["Layers (synthetic log)", layersPenetrated(w)],
-      ["Water strikes (synthetic)", w.water_strikes.map((s) => `${fmt(s, 1)} m`).join(", ")],
+      ["Layers (software-test log)", layersPenetrated(w)],
+      ["Water strikes (test markers)", w.water_strikes.map((s) => `${fmt(s, 1)} m`).join(", ")],
       ["Scenario-robust plan", `${fmt(w.robust_pumping_m3_per_week)} m³/week — ${LIMITED_BY[w.robust_limited_by] ?? w.robust_limited_by}`],
       ["Deterministic plan", `${fmt(w.deterministic_pumping_m3_per_week)} m³/week`],
       ["Demand / capacity", `${fmt(w.demand_m3_per_week, 0)} / ${fmt(w.capacity_m3_per_week, 0)} m³/week`],
@@ -289,8 +289,8 @@ export function receptorInfo(r: HeroReceptor): HeroInfo {
   return {
     id: receptorId(r),
     title: `Protected receptor ${r.name}`,
-    kicker: "Synthetic receptor",
-    dataClass: "synthetic",
+    kicker: "Benchmark receptor",
+    dataClass: "software_test",
     summary: `A ${kind} whose modelled drawdown must stay within its protected limit in every documented scenario.`,
     facts: [
       ["Protected limit", `${fmt(r.protected_limit_m, 2)} m`],
@@ -339,11 +339,11 @@ export function layerInfo(id: LayerId, at?: { x: number; y: number }): HeroInfo 
   return {
     id,
     title: meta.name,
-    kicker: meta.dataClass === "synthetic" ? "Synthetic terrain" : "Conceptual layer",
+    kicker: meta.dataClass === "software_test" ? "Software-test terrain" : "Conceptual layer",
     dataClass: meta.dataClass,
     summary: meta.role,
     facts,
-    note: id === "ground" ? undefined : "Layer surfaces are conceptual and synthetic: not interpreted from boreholes and not used by the Phase 1 response model.",
+    note: id === "ground" ? undefined : "Layer surfaces are conceptual software-test surfaces: not interpreted from boreholes and not used by the Phase 1 response model.",
   };
 }
 
@@ -360,7 +360,7 @@ export function aquiferInfo(at?: { x: number; y: number }): HeroInfo {
   return {
     id: "aquifer",
     title: "Aquifer and water table",
-    kicker: "Modelled from synthetic inputs",
+    kicker: "Modelled from software-test inputs",
     dataClass: "modelled",
     summary: "Groundwater fills the lower weathered zone and the fissured layer. The sheet shows the water level under the scenario-robust plan.",
     facts,
@@ -389,13 +389,13 @@ export function hoverLine(id: HeroObjectId, at?: { x: number; y: number }): { ti
     return {
       title: `${w.name} · borewell`,
       line: `${fmt(w.total_depth_m, 0)} m deep · robust plan ${fmt(w.robust_pumping_m3_per_week)} m³/week${isPumping(w) ? "" : " (curtailed)"}`,
-      dataClass: "synthetic",
+      dataClass: "software_test",
     };
   }
   if (id.startsWith("receptor:")) {
     const r = HERO.receptors.find((v) => `receptor:${v.receptor_id}` === id);
     if (!r) return null;
-    return { title: `${r.name} · protected receptor`, line: `limit ${fmt(r.protected_limit_m, 2)} m · worst case ${fmt(r.robust_worst_drawdown_m, 3)} m`, dataClass: "synthetic" };
+    return { title: `${r.name} · protected receptor`, line: `limit ${fmt(r.protected_limit_m, 2)} m · worst case ${fmt(r.robust_worst_drawdown_m, 3)} m`, dataClass: "software_test" };
   }
   if (id === "aquifer") {
     if (!at) return { title: "Aquifer · water table", line: "modelled under the scenario-robust plan", dataClass: "modelled" };

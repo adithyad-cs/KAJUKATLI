@@ -42,7 +42,7 @@ These rules bind every Claude Code session in this repository. The documentation
 ## 4. Scientific integrity rules
 
 1. **Never fabricate** data, results, benchmark numbers, citations, versions or prices. Anything not executed is "untested" or "planned". Record access status for every external source ([`docs/EVIDENCE_AND_SOURCE_REGISTER.md`](docs/EVIDENCE_AND_SOURCE_REGISTER.md) §1).
-2. **Every value carries a unit and a data class** (`measured`, `interpreted`, `modelled`, `simulated`, `synthetic`, `conceptual`). Synthetic data is labelled on every screen, export and 3D view.
+2. **Every value carries a unit and a data class** (`measured`, `interpreted`, `modelled`, `simulated`, `conceptual`, `cited_prior`, `hypothetical`, `derived`, `software_test`; ADR-027). Software-test, hypothetical and cited-prior data are labelled on every screen, export and 3D view. The legacy term `synthetic` is accepted on input only and never shown.
 3. **Robust guarantees are conditional** on the declared uncertainty set, the response approximation and valid thresholds. Never say a plan "protects wells" or "guarantees sustainability". No probability or confidence labels without an established probability model.
 4. **Proximity is not connectivity.** Never infer fracture connections from distance, maps or imagery.
 5. **Protected-water constraints are hard.** Infeasible stays infeasible. Diagnostics are labelled diagnostics and never become plans.
@@ -71,11 +71,11 @@ These rules bind every Claude Code session in this repository. The documentation
 
 **Time**: ISO 8601 in UTC, displayed in Asia/Kolkata.
 
-**CRS**: store the original coordinates + EPSG, compute in EPSG:32643, and use `KUAN-LOCAL-SYNTH` for synthetic clusters.
+**CRS**: store the original coordinates + EPSG, compute in EPSG:32643, and use `KUAN-LOCAL-SYNTH` for software-test clusters.
 
 **Status values**:
 * Solver status: `optimal`, `feasible`, `infeasible`, `unbounded`, `time_limit`, `numerical_issue`, `error`; run outcome `not_assessable`.
-* Calibration status: `measured`, `calibrated`, `inferred`, `expert_assumed`, `synthetic`.
+* Calibration status: `measured`, `calibrated`, `inferred`, `expert_assumed`, `cited_prior`, `software_test`.
 
 **Default robust formulation**: P-SCN (finite documented scenarios).
 

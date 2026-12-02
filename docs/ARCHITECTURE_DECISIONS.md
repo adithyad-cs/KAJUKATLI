@@ -214,6 +214,15 @@ Format: Context → Decision → Alternatives considered → Consequences → Ev
 * **Consequences**: re-sending the same request reproduces the same numbers; the snapshot stores the default analysis. Recommendations stay "pending hydrogeologist review" because no review record exists yet. Reordering candidates changes the Monte Carlo noise but not the expectation.
 * **Evidence**: `engine/tests/test_voi.py` (26 tests, including T-VOI-01…03); API tests; the Evidence journey in `apps/web/e2e/m2.spec.ts`; B-VOI-01.
 
+### ADR-027 — Provenance vocabulary and the Davanagere hybrid scenario cluster
+
+* **Status**: Accepted (2026-12-01, team leader's instruction). Ratification pending.
+* **Context**: the single label "synthetic" mixed two different things: software-test values chosen to exercise the engine (CALC-01), and regional figures from published reports applied to an invented layout. The team leader asked for a Davanagere-setting cluster and for "synthetic" to be replaced by precise provenance, without any "observed" or "field pilot" claim.
+* **Decision**: data classes `cited_prior`, `hypothetical`, `derived` and `software_test` (the old `synthetic`, accepted on input only and read in the new terms from records stored before migration `0004_provenance_vocabulary`). New cluster `davanagere-hybrid-01` (cited CGWB/NAQUIM priors, hypothetical 500 m layout in EPSG:32643, forward Theis α), seeded by `POST /api/v1/clusters/davanagere-hybrid` and the web default; CALC-01 moves to `clu_calc01_benchmark` and stays selectable. Each cluster carries a display frame so the conceptual terrain and the 10 m grid sit on its coordinates. Stored run results, manifests and frozen planning bundles are never rewritten (their hashes cover them).
+* **Alternatives**: tagging layout values as observed or calling the cluster a pilot (rejected: fabrication); calibrating to public water-level series (rejected: no matching pumping records, sources unreachable); keeping "synthetic" (rejected by the team leader).
+* **Consequences**: engine version 0.2.0; API field `is_software_test` replaces `is_synthetic`; the offline snapshot holds both clusters (about 35 MB). The priors are unverified against the originals (CIT) until checked.
+* **Evidence**: `engine/tests/test_davanagere_hybrid.py`, `services/api/tests/test_api_davanagere_hybrid.py` (including migration 0004 on SQLite and PostgreSQL), `apps/web/e2e/davanagere.spec.ts`; [data/davanagere/PROVENANCE.md](../data/davanagere/PROVENANCE.md).
+
 ## Superseded or rejected options summary
 
 | Option | Reason |

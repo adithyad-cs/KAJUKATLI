@@ -123,14 +123,14 @@ def test_pairwise_caps_less_conservative_than_box_and_safe_at_every_vertex(demo)
 
 
 def _well(i: int, rate: float = 10.0, hours: float = 50.0) -> Well:
-    return Well(f"w{i}", f"W{i}", float(100 * i), 0.0, None, None, None, None, rate, hours, f"P{i}", "synthetic")
+    return Well(f"w{i}", f"W{i}", float(100 * i), 0.0, None, None, None, None, rate, hours, f"P{i}", "software_test")
 
 
 def _two_well_problem() -> tuple[PlanningProblem, ScenarioSet]:
     """Two wells (capacity 500 m³/week each, demand 400, η = 0.8) and one receptor with 1 m of headroom."""
     wells = (_well(0), _well(1))
-    demands = tuple(Demand(w.well_id, 400.0, 0.8, "test", "synthetic") for w in wells)
-    rec = Receptor("r0", "R0", "domestic_well", 50.0, 40.0, 0.0, 1.0, "test threshold", "synthetic")
+    demands = tuple(Demand(w.well_id, 400.0, 0.8, "test", "software_test") for w in wells)
+    rec = Receptor("r0", "R0", "domestic_well", 50.0, 40.0, 0.0, 1.0, "test threshold", "software_test")
     a = 2e-3
     sc = ResponseScenario(
         "a",
@@ -140,8 +140,8 @@ def _two_well_problem() -> tuple[PlanningProblem, ScenarioSet]:
         np.array([[a, 0.0]]),
         "theis_t0",
         {},
-        "synthetic",
-        "synthetic",
+        "software_test",
+        "software_test",
         "expert_bounds",
         "0.1.0",
     )
@@ -153,8 +153,8 @@ def _two_well_problem() -> tuple[PlanningProblem, ScenarioSet]:
         np.array([[0.0, a]]),
         "theis_t0",
         {},
-        "synthetic",
-        "synthetic",
+        "software_test",
+        "software_test",
         "expert_bounds",
         "0.1.0",
     )
@@ -204,7 +204,7 @@ def test_poly_drawdown_rows_are_protected_and_shadow_prices_work(demo) -> None: 
 def test_infeasible_polyhedral_plan_stays_infeasible() -> None:
     """Baseline above the limit: the protected row cannot hold, so no plan is shown (diagnostic only)."""
     p, s = _two_well_problem()
-    rec = Receptor("r0", "R0", "domestic_well", 50.0, 40.0, 1.5, 1.0, "test threshold", "synthetic")
+    rec = Receptor("r0", "R0", "domestic_well", 50.0, 40.0, 1.5, 1.0, "test threshold", "software_test")
     p = PlanningProblem(p.wells, p.demands, (rec,))
     res = solve_plan(p, "poly", s)
     assert res.solver_status == "infeasible" and res.q is None

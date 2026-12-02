@@ -6,6 +6,7 @@ explanation carries references to the records it is based on, so the UI can link
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -23,6 +24,16 @@ PROPOSES = "The software proposes; people decide."
 
 def _fmt(v: float, nd: int = 1) -> str:
     return f"{v:,.{nd}f}"
+
+
+def _evidence_note(statuses: Sequence[str]) -> str:
+    if "software_test" in statuses:
+        return "Software-test benchmark results are a software demonstration, not field evidence."
+    if "cited_prior" in statuses:
+        return (
+            "Coefficients come from cited regional priors applied to a hypothetical layout; not calibrated to any well."
+        )
+    return "Check the provenance of every coefficient before field use."
 
 
 def explain(
@@ -194,7 +205,7 @@ def explain(
             "kind": "evidence",
             "refs": {"scenario_set_id": scenario_set.set_id},
             "text": f"Coefficients: {', '.join(methods)}; calibration status {', '.join(statuses)}. "
-            "Synthetic results are a software demonstration, not field evidence.",
+            + _evidence_note(statuses),
         }
     )
     out.append({"kind": "boundary", "refs": {}, "text": PHASE1_BOUNDARY})

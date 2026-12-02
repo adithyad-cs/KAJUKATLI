@@ -17,12 +17,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from kuan_engine import ENGINE_VERSION, MODEL_VERSION
+from kuan_engine import davanagere_hybrid as dvg
 from kuan_engine.bundle import bundle_to_problem, problem_to_bundle, sha256_hex
-from kuan_engine.domain import PlanningProblem, ScenarioSet
+from kuan_engine.domain import PlanningProblem, ScenarioSet, normalize_data_class
 from kuan_engine.evaluation import PlanEvaluation, evaluate_plan, price_of_robustness_pct
 from kuan_engine.explain import PHASE1_BOUNDARY, binding_summary, explain
 from kuan_engine.fields import (
-    DEFAULT_GRID,
+    DEFAULT_FRAME,
+    DisplayFrame,
     FieldBundle,
     difference_surface,
     drawdown_envelope,
@@ -34,7 +36,12 @@ from kuan_engine.fields import (
 from kuan_engine.geology import Borehole as GeoBorehole
 from kuan_engine.geology import BoreholeInterval as GeoInterval
 from kuan_engine.geology import interpolation_gate, validate_cluster_boreholes, validate_cluster_frame
-from kuan_engine.geology.boreholes import LITHOLOGY_CODES, SOURCE_DATA_CLASS, WEATHERING_CLASSES
+from kuan_engine.geology.boreholes import (
+    LITHOLOGY_CODES,
+    SOURCE_DATA_CLASS,
+    WEATHERING_CLASSES,
+    normalize_source_type,
+)
 from kuan_engine.geology.density import RECOMMENDATION
 from kuan_engine.optimization.formulations import (
     FORMULATION_LABELS,
@@ -65,8 +72,20 @@ from .db import (
 from .ids import new_id
 from .problems import Problem
 
-DEMO_CLUSTER_ID = "clu_demo_synthetic"
+DEMO_CLUSTER_ID = "clu_calc01_benchmark"  # CALC-01 software-test benchmark (was clu_demo_synthetic before 0004)
 DEMO_PLANNING_ID = "psc_demo_week"
+HYBRID_CLUSTER_ID = dvg.CLUSTER_ID
+HYBRID_PLANNING_ID = dvg.PLANNING_ID
+BENCHMARK_NOTICE = (
+    "Software-test benchmark (CALC-01): every value is a software-test value chosen to exercise the engine; "
+    "not field data and not a real site."
+)
+PROVENANCE_LABELS = {
+    "cited_prior": "Cited regional prior · CGWB/NAQUIM",
+    "hypothetical": "Hypothetical layout",
+    "derived": "Derived",
+    "software_test": "Software-test benchmark",
+}
 LIMIT_TOLERANCE_M = 1e-6
 OVERRIDE_KEYS = {
     "demand_m3_per_week": ("demands", "well_id", "demand_value"),
@@ -96,6 +115,36 @@ def _f(v: Any) -> Any:
 
 def _fd(v: dict[str, Any]) -> dict[str, Any]:
     return cast(dict[str, Any], _f(v))
+
+
+LEGACY_IDS = {"clu_demo_synthetic": "clu_calc01_benchmark"}
+CLASS_KEYS = {"data_class", "calibration_status", "source_type"}
+# Free text written before 0004 used "synthetic" for what is now called software-test (same meaning, new term).
+LEGACY_WORDS = (("SYNTHETIC", "SOFTWARE-TEST"), ("Synthetic", "Software-test"), ("synthetic", "software-test"))
+
+
+def _legacy_text(v: str) -> str:
+    v = LEGACY_IDS.get(v, v)
+    for old, new in LEGACY_WORDS:
+        v = v.replace(old, new)
+    return v
+
+
+def _relabel(v: Any) -> Any:
+    """Read stored records written before migration 0004 in today's vocabulary (legacy "synthetic" →
+    "software_test" in class fields and "software-test" in text, is_synthetic → is_software_test, the old benchmark
+    cluster id). Stored rows, and the hashes that cover them, stay exactly as written."""
+    if isinstance(v, dict):
+        out: dict[str, Any] = {}
+        for k, x in v.items():
+            key = "is_software_test" if k == "is_synthetic" else k
+            out[key] = normalize_data_class(x) if k in CLASS_KEYS else _relabel(x)
+        return out
+    if isinstance(v, list):
+        return [_relabel(x) for x in v]
+    if isinstance(v, str):
+        return _legacy_text(v)
+    return v
 
 
 def iso_utc(dt: datetime) -> str:
@@ -134,16 +183,17 @@ def options_from(o: dict[str, Any]) -> PlanOptions:
 CONFIDENCE_BASIS = {
     "observed": "logger's confidence in the description",
     "interpreted": "interpreter's confidence in the interpretation",
-    "synthetic": "not applicable: synthetic generator output, not a field confidence",
+    "hypothetical": "not applicable: hypothetical illustrative log, not a field confidence",
+    "software_test": "not applicable: software-test generator output, not a field confidence",
 }
 DEMO_DATUM = "LOCAL_SYNTH"
 
 
 def _demo_log_borehole(hole: dict[str, Any]) -> GeoBorehole:
-    """M2 borehole record for one synthetic demo log (fields.synthetic_boreholes, sampled from the conceptual layers).
+    """M2 borehole record for one benchmark log (fields.synthetic_boreholes, sampled from the conceptual layers).
 
     Weathering grades are given only where the unit defines them (soil = W6 residual soil, saprolite = W5 completely
-    weathered). The interval keeps the shallowest synthetic water-strike marker it contains."""
+    weathered). The interval keeps the shallowest software-test water-strike marker it contains."""
     code_map = {"SOI": "SOIL"}
     grade = {"SOIL": "W6", "SAP": "W5"}
     strikes = sorted(float(s["depth_mbgl"]) for s in hole.get("water_strikes", []))
@@ -156,7 +206,7 @@ def _demo_log_borehole(hole: dict[str, Any]) -> GeoBorehole:
                 from_depth_m=float(iv["from_mbgl"]),
                 to_depth_m=float(iv["to_mbgl"]),
                 lithology_code=code,
-                source_type="synthetic",
+                source_type="software_test",
                 confidence=1.0,
                 weathering_class=grade.get(code),
                 fracture_observed=None,
@@ -165,7 +215,7 @@ def _demo_log_borehole(hole: dict[str, Any]) -> GeoBorehole:
         )
     return GeoBorehole(
         borehole_id=f"bh_demo_{hole['name']}",
-        name=f"{hole['name']} (synthetic log)",
+        name=f"{hole['name']} (software-test log)",
         x=float(hole["x_m"]),
         y=float(hole["y_m"]),
         crs="KUAN-LOCAL-SYNTH",
@@ -237,7 +287,7 @@ def apply_overrides(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str
             records[rid][target] = value
             if target == "demand_value":
                 records[rid]["demand_unit"] = "m3_per_week"
-            records[rid]["data_class"] = records[rid].get("data_class", "synthetic")
+            records[rid]["data_class"] = normalize_data_class(records[rid].get("data_class", "hypothetical"))
     return bundle
 
 
@@ -263,7 +313,7 @@ class KuanService:
                         name=demo.name,
                         crs=demo.crs,
                         vertical_datum=DEMO_DATUM,
-                        is_synthetic=True,
+                        is_software_test=True,
                         base_bundle=base,
                     )
                 )
@@ -281,7 +331,7 @@ class KuanService:
                         input_snapshot_hash=sha256_hex(base) if report.valid else None,
                     )
                 )
-                self._audit(s, "demo_seeded", DEMO_CLUSTER_ID, "synthetic five-well demo cluster created")
+                self._audit(s, "demo_seeded", DEMO_CLUSTER_ID, "CALC-01 software-test benchmark cluster created")
             cluster = self._cluster(s, DEMO_CLUSTER_ID)
             if cluster.vertical_datum is None:
                 cluster.vertical_datum = DEMO_DATUM
@@ -291,7 +341,7 @@ class KuanService:
         return out
 
     def _ensure_demo_logs(self, s: Session, logs: dict[str, Any]) -> None:
-        """Store the synthetic demo logs as M2 borehole records once (idempotent; older databases gain them on seed)."""
+        """Store the benchmark logs as M2 borehole records once (idempotent; older databases gain them on seed)."""
         added = 0
         for hole in logs["boreholes"]:
             geo = _demo_log_borehole(hole)
@@ -299,14 +349,93 @@ class KuanService:
                 continue
             blockers = [i for i in validate_cluster_boreholes([geo], "KUAN-LOCAL-SYNTH") if i.severity == "blocker"]
             if blockers:  # the generator and the rules disagree: never store a record that fails validation
-                raise RuntimeError(f"synthetic demo log {geo.borehole_id} failed validation: {blockers}")
-            self._store_borehole(s, DEMO_CLUSTER_ID, geo, "synthetic", [])
+                raise RuntimeError(f"benchmark log {geo.borehole_id} failed validation: {blockers}")
+            self._store_borehole(s, DEMO_CLUSTER_ID, geo, "software_test", [])
             added += 1
         if added:
-            self._audit(s, "demo_logs_seeded", DEMO_CLUSTER_ID, f"{added} synthetic borehole logs stored")
+            self._audit(s, "demo_logs_seeded", DEMO_CLUSTER_ID, f"{added} software-test borehole logs stored")
+
+    def seed_davanagere(self) -> dict[str, Any]:
+        """Create the Davanagere hybrid scenario cluster once (idempotent): cited regional priors applied to a
+        hypothetical 500 m layout in EPSG:32643. Every coefficient is computed forward (Theis T0); nothing is fitted."""
+        hc = dvg.hybrid_cluster()
+        base = problem_to_bundle(hc.problem, [hc.optimization_set, hc.stress_set], hc.crs)
+        base["boreholes"] = dvg.borehole_features()
+        base["cluster_meta"] = {
+            "cluster_kind": "cited_prior_hybrid",
+            "data_class": "hypothetical",
+            "notice": dvg.NOTICE,
+            "display_frame": hc.frame.as_dict(),
+            "regional_priors": list(dvg.REGIONAL_PRIORS),
+            "layout": dvg.layout_records(),
+            "provenance_labels": [
+                {
+                    "key": "cited_prior",
+                    "label": PROVENANCE_LABELS["cited_prior"],
+                    "applies_to": "aquifer parameters T, S and depth ranges",
+                },
+                {
+                    "key": "hypothetical",
+                    "label": PROVENANCE_LABELS["hypothetical"],
+                    "applies_to": "wells, receptors, pumps, crops, demands, logs",
+                },
+                {
+                    "key": "derived",
+                    "label": PROVENANCE_LABELS["derived"],
+                    "applies_to": "response coefficients, plans, fields and EVSI",
+                },
+            ],
+        }
+        with self.db.session() as s:
+            created = s.get(Cluster, HYBRID_CLUSTER_ID) is None
+            if created:
+                issues = validate_cluster_frame(hc.crs, hc.vertical_datum)
+                if issues:  # the module and the frame rules disagree: never store an invalid cluster
+                    raise RuntimeError(f"hybrid cluster frame failed validation: {issues}")
+                s.add(
+                    Cluster(
+                        id=HYBRID_CLUSTER_ID,
+                        name=hc.name,
+                        crs=hc.crs,
+                        vertical_datum=hc.vertical_datum,
+                        is_software_test=False,
+                        base_bundle=base,
+                    )
+                )
+                s.flush()
+                report = validate_bundle(base)
+                s.add(
+                    PlanningScenario(
+                        id=HYBRID_PLANNING_ID,
+                        cluster_id=HYBRID_CLUSTER_ID,
+                        name="Pre-monsoon week (hypothetical crop schedule)",
+                        status="validated" if report.valid else "draft",
+                        overrides={},
+                        bundle=base,
+                        validation=report.as_dict(),
+                        input_snapshot_hash=sha256_hex(base) if report.valid else None,
+                    )
+                )
+                logs = dvg.hypothetical_logs()
+                blockers = [
+                    i for i in validate_cluster_boreholes(logs, hc.crs, hc.vertical_datum) if i.severity == "blocker"
+                ]
+                if blockers:
+                    raise RuntimeError(f"hypothetical logs failed validation: {blockers}")
+                for geo in logs:
+                    self._store_borehole(s, HYBRID_CLUSTER_ID, geo, "hypothetical", [])
+                self._audit(
+                    s,
+                    "hybrid_seeded",
+                    HYBRID_CLUSTER_ID,
+                    "Davanagere hybrid cluster created (cited priors, hypothetical layout)",
+                )
+        out = self.get_cluster(HYBRID_CLUSTER_ID)
+        out["created"] = created
+        return out
 
     def create_cluster(self, body: dict[str, Any]) -> dict[str, Any]:
-        """A non-synthetic cluster with an explicit EPSG CRS and vertical datum. Nothing is reprojected; wells,
+        """A user cluster (not a software-test benchmark) with an explicit EPSG CRS and vertical datum. Nothing is reprojected; wells,
         receptors and response scenarios are added by later import steps."""
         crs, datum = body.get("crs"), body.get("vertical_datum")
         issues = validate_cluster_frame(crs, datum)
@@ -325,7 +454,7 @@ class KuanService:
                     name=body["name"],
                     crs=str(crs),
                     vertical_datum=str(datum),
-                    is_synthetic=False,
+                    is_software_test=False,
                     base_bundle=bundle,
                 )
             )
@@ -340,11 +469,10 @@ class KuanService:
             return [
                 {
                     "cluster_id": c.id,
-                    "name": c.name,
+                    "name": _legacy_text(c.name),
                     "crs": c.crs,
                     "vertical_datum": c.vertical_datum,
-                    "is_synthetic": c.is_synthetic,
-                    "data_class": "synthetic" if c.is_synthetic else None,
+                    **self._cluster_kind(c),
                     "well_count": len(c.base_bundle["wells"]),
                     "receptor_count": len(c.base_bundle["receptors"]),
                 }
@@ -377,13 +505,21 @@ class KuanService:
                 )
             return {
                 "cluster_id": c.id,
-                "name": c.name,
+                "name": _legacy_text(c.name),
                 "crs": c.crs,
                 "vertical_datum": c.vertical_datum,
-                "is_synthetic": c.is_synthetic,
-                "data_class": "synthetic" if c.is_synthetic else None,  # otherwise carried by each record
-                "wells": wells,
-                "receptors": b["receptors"],
+                **self._cluster_kind(c),
+                "display_frame": self._frame(c).as_dict(),
+                "regional_priors": (b.get("cluster_meta") or {}).get("regional_priors"),
+                "layout": (b.get("cluster_meta") or {}).get("layout"),
+                "provenance_labels": (b.get("cluster_meta") or {}).get("provenance_labels")
+                or (
+                    [{"key": "software_test", "label": PROVENANCE_LABELS["software_test"], "applies_to": "every value"}]
+                    if c.is_software_test
+                    else []
+                ),
+                "wells": [_relabel(w) for w in wells],
+                "receptors": [_relabel(r) for r in b["receptors"]],
                 "scenario_sets": [
                     {
                         "set_id": x["set_id"],
@@ -394,16 +530,34 @@ class KuanService:
                     }
                     for x in b["scenario_sets"]
                 ],
-                "boreholes": b.get("boreholes"),
-                "notice": "Synthetic demonstration cluster. Values are software-test values, not field data."
-                if c.is_synthetic
-                else (
-                    None
-                    if b["wells"]
-                    else "No wells, receptors or response scenarios yet: boreholes can be logged now; "
-                    "the hydraulic inputs are imported in a later phase."
+                "boreholes": _relabel(b.get("boreholes")),
+                "notice": (b.get("cluster_meta") or {}).get("notice")
+                or (
+                    BENCHMARK_NOTICE
+                    if c.is_software_test
+                    else (
+                        None
+                        if b["wells"]
+                        else "No wells, receptors or response scenarios yet: boreholes can be logged now; "
+                        "the hydraulic inputs are imported in a later phase."
+                    )
                 ),
             }
+
+    @staticmethod
+    def _cluster_kind(c: Cluster) -> dict[str, Any]:
+        meta = c.base_bundle.get("cluster_meta") or {}
+        kind = meta.get("cluster_kind") or ("software_test_benchmark" if c.is_software_test else "user")
+        return {
+            "is_software_test": bool(c.is_software_test),
+            "cluster_kind": kind,
+            "data_class": "software_test" if c.is_software_test else meta.get("data_class"),
+        }
+
+    @staticmethod
+    def _frame(c: Cluster) -> DisplayFrame:
+        meta = c.base_bundle.get("cluster_meta") or {}
+        return DisplayFrame.from_dict(meta.get("display_frame")) if meta.get("display_frame") else DEFAULT_FRAME
 
     def get_response_set(self, set_id: str) -> dict[str, Any]:
         with self.db.session() as s:
@@ -413,7 +567,7 @@ class KuanService:
                         return {
                             **{k: v for k, v in x.items() if k != "scenarios"},
                             "cluster_id": c.id,
-                            "scenarios": [self._contract(sc) for sc in x["scenarios"]],
+                            "scenarios": [self._contract(_relabel(sc)) for sc in x["scenarios"]],
                         }
         raise Problem("not-found", f"Response scenario set {set_id} not found")
 
@@ -440,18 +594,23 @@ class KuanService:
 
     @staticmethod
     def _ps_out(ps: PlanningScenario) -> dict[str, Any]:
-        return {
-            "planning_scenario_id": ps.id,
-            "cluster_id": ps.cluster_id,
-            "name": ps.name,
-            "status": ps.status,
-            "overrides": ps.overrides,
-            "validation": ps.validation,
-            "input_snapshot_hash": ps.input_snapshot_hash,
-            "created_at": iso_utc(ps.created_at),
-            "updated_at": iso_utc(ps.updated_at),
-            "bundle": ps.bundle,
-        }
+        return cast(
+            dict[str, Any],
+            _relabel(
+                {
+                    "planning_scenario_id": ps.id,
+                    "cluster_id": ps.cluster_id,
+                    "name": ps.name,
+                    "status": ps.status,
+                    "overrides": ps.overrides,
+                    "validation": ps.validation,
+                    "input_snapshot_hash": ps.input_snapshot_hash,
+                    "created_at": iso_utc(ps.created_at),
+                    "updated_at": iso_utc(ps.updated_at),
+                    "bundle": ps.bundle,
+                }
+            ),
+        )
 
     def list_planning(self, cluster_id: str) -> list[dict[str, Any]]:
         with self.db.session() as s:
@@ -594,7 +753,7 @@ class KuanService:
         evaluations: list[PlanEvaluation],
         main_eval: PlanEvaluation | None,
     ) -> dict[str, Any]:
-        synthetic = any(s.data_class == "synthetic" for s in opt_set.scenarios)
+        software_test = any(normalize_data_class(s.data_class) == "software_test" for s in opt_set.scenarios)
         out: dict[str, Any] = {
             "run_id": run_id,
             "cluster_id": ps.cluster_id,
@@ -606,8 +765,8 @@ class KuanService:
             "solver_message": result.message,
             "created_at": datetime.now(UTC).isoformat(),
             "input_snapshot_hash": ps.input_snapshot_hash,
-            "is_synthetic": synthetic,
-            "data_class": "synthetic" if synthetic else "modelled",
+            "is_software_test": software_test,
+            "data_class": "software_test" if software_test else "derived",
             "options": options_json(options),
             "scenario_set_id": opt_set.set_id,
             "scenario_set_name": opt_set.name,
@@ -819,7 +978,7 @@ class KuanService:
 
     def get_run(self, run_id: str) -> dict[str, Any]:
         with self.db.session() as s:
-            return self._run(s, run_id).result
+            return cast(dict[str, Any], _relabel(self._run(s, run_id).result))
 
     # ------------------------------------------------------------------ Phase 2: boreholes
     @staticmethod
@@ -838,7 +997,7 @@ class KuanService:
                     from_depth_m=iv.from_depth_m,
                     to_depth_m=iv.to_depth_m,
                     lithology_code=iv.lithology_code,
-                    source_type=cast(Any, iv.source_type),
+                    source_type=cast(Any, normalize_source_type(iv.source_type)),
                     confidence=iv.confidence,
                     weathering_class=iv.weathering_class,
                     fracture_observed=iv.fracture_observed,
@@ -851,6 +1010,10 @@ class KuanService:
 
     @staticmethod
     def _bh_out(bh: Borehole, intervals: list[BoreholeInterval]) -> dict[str, Any]:
+        return cast(dict[str, Any], _relabel(KuanService._bh_record(bh, intervals)))
+
+    @staticmethod
+    def _bh_record(bh: Borehole, intervals: list[BoreholeInterval]) -> dict[str, Any]:
         return _fd(
             {
                 "borehole_id": bh.id,
@@ -862,12 +1025,12 @@ class KuanService:
                 "ground_elevation_m": bh.ground_elevation_m,
                 "vertical_datum": bh.vertical_datum,
                 "total_depth_m": bh.total_depth_m,
-                "data_class": bh.data_class,
+                "data_class": normalize_data_class(bh.data_class),
                 "depth_reference": "m below ground level, borehole assumed vertical",
                 "provenance": {
                     "source_types": {
-                        k: sum(1 for iv in intervals if iv.source_type == k)
-                        for k in ("observed", "interpreted", "synthetic")
+                        k: sum(1 for iv in intervals if normalize_source_type(iv.source_type) == k)
+                        for k in ("observed", "interpreted", "hypothetical", "software_test")
                     },
                     "reprojected": False,
                 },
@@ -883,10 +1046,12 @@ class KuanService:
                         "weathering_name": WEATHERING_CLASSES.get(iv.weathering_class or ""),
                         "fracture_observed": iv.fracture_observed,
                         "water_strike_depth_m": iv.water_strike_depth_m,
-                        "source_type": iv.source_type,
-                        "data_class": SOURCE_DATA_CLASS.get(iv.source_type, iv.source_type),
+                        "source_type": normalize_source_type(iv.source_type),
+                        "data_class": SOURCE_DATA_CLASS.get(
+                            normalize_source_type(iv.source_type), normalize_source_type(iv.source_type)
+                        ),
                         "confidence": iv.confidence,
-                        "confidence_basis": CONFIDENCE_BASIS.get(iv.source_type),
+                        "confidence_basis": CONFIDENCE_BASIS.get(normalize_source_type(iv.source_type)),
                         "interpreter_id": iv.interpreter_id,
                     }
                     for iv in sorted(intervals, key=lambda r: r.seq)
@@ -957,7 +1122,10 @@ class KuanService:
                 ground_elevation_m=body.get("ground_elevation_m"),
                 vertical_datum=body.get("vertical_datum"),
                 total_depth_m=body.get("total_depth_m"),
-                intervals=tuple(GeoInterval(**iv) for iv in body.get("intervals") or []),
+                intervals=tuple(
+                    GeoInterval(**{**iv, "source_type": normalize_source_type(str(iv.get("source_type")))})
+                    for iv in body.get("intervals") or []
+                ),
             )
             existing = [self._geo(b, ivs) for b, ivs in self._cluster_boreholes(s, cluster_id)]
             issues = [
@@ -1043,7 +1211,7 @@ class KuanService:
         out["cluster_id"] = cluster.id
         out["crs"] = cluster.crs
         out["sample_source_types"] = sorted(
-            {iv.source_type for _, ivs in self._cluster_boreholes(s, cluster.id) for iv in ivs}
+            {normalize_source_type(iv.source_type) for _, ivs in self._cluster_boreholes(s, cluster.id) for iv in ivs}
         )
         return cast(dict[str, Any], _f(out))
 
@@ -1067,7 +1235,8 @@ class KuanService:
         opt_set = self._optimization_set(sets, set_id)
         include_generated = body.get("include_generated")
         if body.get("candidates") is None:
-            base = demo_voi_candidates() if cluster_id == DEMO_CLUSTER_ID else []
+            documented = {DEMO_CLUSTER_ID: demo_voi_candidates, HYBRID_CLUSTER_ID: dvg.voi_candidates}
+            base = documented[cluster_id]() if cluster_id in documented else []
             base = [c for c in base if c.well_id in problem.well_ids and c.receptor_id in problem.receptor_ids]
             include_generated = True if include_generated is None else include_generated
         else:
@@ -1124,7 +1293,7 @@ class KuanService:
                 "analysis_hash": sha256_hex(request_record),
                 "computed_at": datetime.now(UTC).isoformat(),
                 "engine_version": ENGINE_VERSION,
-                "is_synthetic": out["data_class"] == "synthetic",
+                "is_software_test": out["data_class"] == "software_test",
             }
         )
         with self.db.session() as s:
@@ -1155,7 +1324,7 @@ class KuanService:
 
     def get_manifest(self, run_id: str) -> dict[str, Any]:
         with self.db.session() as s:
-            return self._run(s, run_id).manifest
+            return cast(dict[str, Any], _relabel(self._run(s, run_id).manifest))
 
     def rerun(self, run_id: str) -> dict[str, Any]:
         """Re-run from the stored manifest and frozen bundle; report the reproducibility delta (FR-P1-050)."""
@@ -1268,12 +1437,13 @@ class KuanService:
                         "receptors": res["receptors"],
                     }
                 )
-            return {
+            out = {
                 "input_snapshot_hash": hashes.pop(),
                 "runs": items,
                 "data_class": runs[0].result.get("data_class"),
                 "fair_comparison": "identical wells, demand, capacities, receptors and scenario sets",
             }
+            return cast(dict[str, Any], _relabel(out))
 
     # ------------------------------------------------------------------ fields and scenes
     def _store_field(
@@ -1314,11 +1484,13 @@ class KuanService:
                 if cluster_id is None:
                     raise Problem("validation-error", "cluster_id is required for conceptual layers")
                 c = self._cluster(s, cluster_id)
+                frame = self._frame(c)
+                grid = frame.grid()
                 return self._store_field(
                     s,
                     c.id,
-                    sha256_hex(["layers", c.id, str(DEFAULT_GRID), ENGINE_VERSION]),
-                    lambda: terrain_and_layers(c.crs),
+                    sha256_hex(["layers", c.id, str(grid), frame.as_dict(), ENGINE_VERSION]),
+                    lambda: terrain_and_layers(c.crs, grid, frame),
                 )
             if run_id is None:
                 raise Problem("validation-error", "run_id is required")
@@ -1330,21 +1502,23 @@ class KuanService:
             problem, sets = bundle_to_problem(ps.bundle)
             opt_set = sets[run.manifest["optimization_scenario_set_id"]]
             q = np.array([w["pumping_m3_per_week"] for w in run.result["schedule"]])
-            wt = mean_water_table()
+            frame = self._frame(c)
+            grid = frame.grid()
+            wt = mean_water_table(grid, frame)
             all_sc = {sc.scenario_id: (sc, sset) for sset in sets.values() for sc in sset.scenarios}
             sid = scenario_id or opt_set.nominal_scenario_id or opt_set.scenarios[0].scenario_id
             if sid not in all_sc:
                 raise Problem("validation-error", f"Unknown scenario {sid}")
             sc, sset = all_sc[sid]
             if kind == "drawdown_surface":
-                key = sha256_hex(["dd", run_id, sid, str(DEFAULT_GRID), ENGINE_VERSION])
+                key = sha256_hex(["dd", run_id, sid, str(grid), ENGINE_VERSION])
                 return self._store_field(
-                    s, c.id, key, lambda: drawdown_surface(problem, sc, sset, q, run_id, wt, c.crs)
+                    s, c.id, key, lambda: drawdown_surface(problem, sc, sset, q, run_id, wt, c.crs, grid)
                 )
             if kind == "drawdown_envelope":
-                key = sha256_hex(["env", run_id, opt_set.set_id, str(DEFAULT_GRID), ENGINE_VERSION])
+                key = sha256_hex(["env", run_id, opt_set.set_id, str(grid), ENGINE_VERSION])
                 return self._store_field(
-                    s, c.id, key, lambda: drawdown_envelope(problem, opt_set, q, run_id, wt, c.crs)
+                    s, c.id, key, lambda: drawdown_envelope(problem, opt_set, q, run_id, wt, c.crs, grid)
                 )
             if kind == "difference_surface":
                 if compare_run_id is None:
@@ -1355,12 +1529,12 @@ class KuanService:
                 if not other.result.get("schedule"):
                     raise Problem("conflict", f"Run {compare_run_id} has no plan")
                 qb = np.array([w["pumping_m3_per_week"] for w in other.result["schedule"]])
-                key = sha256_hex(["diff", run_id, compare_run_id, sid, str(DEFAULT_GRID), ENGINE_VERSION])
+                key = sha256_hex(["diff", run_id, compare_run_id, sid, str(grid), ENGINE_VERSION])
                 return self._store_field(
                     s,
                     c.id,
                     key,
-                    lambda: difference_surface(problem, sc, sset, q, qb, run_id, compare_run_id, wt, c.crs),
+                    lambda: difference_surface(problem, sc, sset, q, qb, run_id, compare_run_id, wt, c.crs, grid),
                 )
             raise Problem("validation-error", f"Unknown field kind '{kind}'")
 
@@ -1369,7 +1543,7 @@ class KuanService:
             f = s.get(FieldArtifact, field_id)
             if f is None:
                 raise Problem("not-found", f"Field {field_id} not found")
-            return f.manifest
+            return cast(dict[str, Any], _relabel(f.manifest))
 
     def field_data(self, field_id: str) -> tuple[bytes, str]:
         with self.db.session() as s:
@@ -1386,17 +1560,23 @@ class KuanService:
         if run["cluster_id"] != cluster_id:
             raise Problem("validation-error", "Run does not belong to this cluster")
         layers_field = self.field("conceptual_layers", None, None, None, cluster_id)
+        bench = bool(cluster["is_software_test"])
+        frame = DisplayFrame.from_dict(cluster["display_frame"])
+        grid = frame.grid()
+        bh = cluster.get("boreholes") or {}
         layers: list[dict[str, Any]] = [
             {
                 "id": "terrain",
                 "kind": "field",
                 "field_id": layers_field["field_id"],
                 "array": "ground_masl",
-                "data_class": "synthetic",
+                "data_class": "software_test" if bench else "conceptual",
                 "source_artifact": layers_field["field_id"],
                 "phase": 1,
                 "visible": True,
-                "caption": "Synthetic terrain (not a real site)",
+                "caption": "Software-test terrain (not a real site)"
+                if bench
+                else "Conceptual terrain passed through the hypothetical receptor ground levels (not a surveyed surface)",
             },
             {
                 "id": "conceptual-layers",
@@ -1420,12 +1600,12 @@ class KuanService:
             {
                 "id": "boreholes",
                 "kind": "features",
-                "data_class": "synthetic",
+                "data_class": bh.get("data_class") or cluster["data_class"],
                 "source_artifact": cluster_id,
                 "phase": 1,
                 "visible": True,
-                "features": (cluster.get("boreholes") or {}).get("boreholes", []),
-                "caption": "Synthetic logs sampled from the conceptual layering; water strikes are synthetic markers",
+                "features": bh.get("boreholes", []),
+                "caption": "; ".join(bh.get("limitations") or []) or None,
             },
             {
                 "id": "receptors",
@@ -1459,7 +1639,8 @@ class KuanService:
                         "phase": 1,
                         "visible": lid == "drawdown-surface",
                         "blocked": not ok,
-                        "caption": "Depth-averaged analytical (Theis T0) drawdown — synthetic",
+                        "caption": "Depth-averaged analytical (Theis T0) drawdown — "
+                        + ("software-test benchmark" if bench else "derived from cited regional priors"),
                         "legend": f["legend"],
                         "provenance": f["provenance"],
                     }
@@ -1472,7 +1653,7 @@ class KuanService:
                         "id": "difference",
                         "kind": "field",
                         "field_id": diff["field_id"],
-                        "data_class": "synthetic",
+                        "data_class": diff["data_class"],
                         "source_artifact": diff["field_id"],
                         "phase": 1,
                         "visible": False,
@@ -1486,13 +1667,14 @@ class KuanService:
             {
                 "scene_key": f"{run_id}{'..' + compare_run_id if compare_run_id else ''}@{scenario_id or 'nominal'}",
                 "cluster_id": cluster_id,
-                "is_synthetic": cluster["is_synthetic"],
+                "is_software_test": bench,
+                "cluster_kind": cluster["cluster_kind"],
                 "crs": cluster["crs"],
                 "vertical_exaggeration_default": 5,
                 "grid": {
-                    "origin": [DEFAULT_GRID.origin_x_m, DEFAULT_GRID.origin_y_m],
-                    "spacing_m": DEFAULT_GRID.spacing_m,
-                    "dimensions": [DEFAULT_GRID.nx, DEFAULT_GRID.ny],
+                    "origin": [grid.origin_x_m, grid.origin_y_m],
+                    "spacing_m": grid.spacing_m,
+                    "dimensions": [grid.nx, grid.ny],
                 },
                 "run": {
                     "run_id": run_id,
@@ -1505,7 +1687,11 @@ class KuanService:
                 "resolved_scenario_id": resolved_scenario_id,
                 "layers": layers,
                 "consistency": consistency,
-                "labels": ["SYNTHETIC", "depth-averaged", "Phase 1 analytical response"],
+                "labels": [
+                    "SOFTWARE-TEST BENCHMARK" if bench else "CITED PRIORS · HYPOTHETICAL LAYOUT",
+                    "depth-averaged",
+                    "Phase 1 analytical response",
+                ],
             }
         )
 

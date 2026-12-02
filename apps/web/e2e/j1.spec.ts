@@ -1,16 +1,19 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { BENCHMARK, HYBRID_BANNER, selectCluster } from "./clusters";
+
 // J1 — the competition demo journey (docs/VALIDATION_AND_TEST_STRATEGY.md §7) on the live engine.
 test("J1: landing → ENTER KUAN → plans → compare (9 vs 0) → Aquifer 3D difference with consistent fields", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  await expect(page.getByText(/FIG\. 01 — (Synthetic demonstration cluster|Static cutaway)/)).toBeVisible();
+  await expect(page.getByText(/FIG\. 01 — (CALC-01 software-test benchmark cluster|Static cutaway)/)).toBeVisible();
   await page.getByRole("link", { name: "Enter KUAN" }).click();
   await page.waitForURL("**/app/overview");
   await expect(page.locator("canvas")).toHaveCount(0); // hero WebGL context disposed (AT-LP-08)
-  await expect(page.getByText("Synthetic demonstration data").first()).toBeVisible(); // AT-UX-04
+  await expect(page.getByTestId("provenance-banner")).toContainText(HYBRID_BANNER); // AT-UX-04: default cluster, provenance shown
+  await selectCluster(page, BENCHMARK); // the CALC-01 golden journey runs on the software-test benchmark
   await page.getByRole("button", { name: "Run deterministic and robust plans" }).click();
   await page.waitForURL("**/app/compare");
   const table = page.locator("table").first();
@@ -31,7 +34,7 @@ test("J1: landing → ENTER KUAN → plans → compare (9 vs 0) → Aquifer 3D d
 
 test("Infeasible week is reported, never relaxed (J7 / AT-UX-05)", async ({ page, request }) => {
   await request.post("/api/v1/clusters/demo");
-  const ps = await (await request.post("/api/v1/clusters/clu_demo_synthetic/planning-scenarios", { data: { name: "e2e infeasible", overrides: { baseline_drawdown_m: { rcp_R1: 0.6 } } } })).json();
+  const ps = await (await request.post("/api/v1/clusters/clu_calc01_benchmark/planning-scenarios", { data: { name: "e2e infeasible", overrides: { baseline_drawdown_m: { rcp_R1: 0.6 } } } })).json();
   await request.post(`/api/v1/planning-scenarios/${ps.planning_scenario_id}/validate`);
   const run = await (await request.post("/api/v1/optimization-runs", { data: { planning_scenario_id: ps.planning_scenario_id, formulation: "scn" } })).json();
   expect(run.solver_status).toBe("infeasible");

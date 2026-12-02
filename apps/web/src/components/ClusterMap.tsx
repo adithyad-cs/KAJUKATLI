@@ -6,7 +6,7 @@ export function ClusterMap({
   receptors,
   status,
   height = 280,
-  title = "Plan view of the synthetic cluster (local frame, metres)",
+  title = "Plan view of the cluster (cluster frame, metres)",
 }: {
   wells: Well[];
   receptors: Receptor[];

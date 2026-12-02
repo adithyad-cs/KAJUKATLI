@@ -424,6 +424,43 @@ The Q-G02 audit touched 30 documents (register §2.4). Content updates: this doc
 | CORS | `CORS_ALLOWED_ORIGINS` (aliases `KUAN_CORS_ORIGINS`, `CORS_ORIGINS`), comma-separated or a JSON array; origins normalised, `*` and invalid entries ignored and logged |
 | Verification | 11 settings tests and 4 client tests; full `pytest` 220 passed (PostgreSQL included); Vitest 44; Playwright 33/33 on the dev stack; the 4 M2 journeys on a Vercel-style static build without an API; a local static server applying `vercel.json`: no `/api` request and no failed response without an API, snapshot fallback with an unreachable API, live mode through CORS with the JSON-array value. The real Vercel site could not be reached from this session (network policy) |
 
+## 11. Davanagere hybrid scenario cluster and provenance vocabulary (2026-12-01)
+
+**Scope** (team leader's instruction, local commit on `main`, **no push**): data classes `cited_prior`, `hypothetical`, `derived` and `software_test` replace "synthetic" (ADR-027); new cluster `davanagere-hybrid-01` ([data/davanagere/PROVENANCE.md](../data/davanagere/PROVENANCE.md)), seeded by `POST /api/v1/clusters/davanagere-hybrid` and the web default; CALC-01 moved to `clu_calc01_benchmark` and stays selectable in the header's cluster switcher; migration `0004_provenance_vocabulary`; engine 0.2.0; offline snapshot regenerated for both clusters (507 responses, 182 fields, 34.7 MB). Nothing here is observed data or a field pilot.
+
+### 11.1 Live results on `davanagere-hybrid-01` (dev API, 2026-12-01)
+
+Planning scenario `psc_davanagere_week`, ensemble `rss_davanagere_priors` (18 scenarios, **in-sample**); stress set T = 10 m²/day (4 scenarios). Total hypothetical demand 1,658.7 m³/week. All values are **derived** from cited priors on a hypothetical layout; not calibrated to any well.
+
+| Formulation | Solver | Fulfilment % | Pumping m³/week | Unmet m³/week | Price of robustness % | Exceeding a limit (of 18) | Stress exceeding (of 4) | R1 worst / limit (m) | R2 worst / limit (m) |
+|---|---|---|---|---|---|---|---|---|---|
+| P-DET | optimal | 98.81 | 1928.1 | 19.8 | – | 4 (overlap: nominal enforced) | 2 | 0.906 / 0.55 | 1.003 / 0.45 |
+| P-SCN | optimal | 69.64 | 1359.0 | 503.5 | 29.52 | 0 (in-sample) | 0 | 0.550 / 0.55 | 0.450 / 0.45 |
+| P-BOX | optimal | 69.52 | 1356.7 | 505.5 | 29.64 | 0 (in-sample) | 0 | 0.550 / 0.55 | 0.444 / 0.45 |
+| P-POLY (pairwise caps) | optimal | 69.64 | 1359.0 | 503.5 | 29.52 | 0 (in-sample) | 0 | 0.550 / 0.55 | 0.450 / 0.45 |
+
+P-POLY vertex check: R1 verified, 0 of 32 vertices exceed (max 0.550 m); R2 verified, 0 of 54 (max 0.450 m). EVSI on the P-SCN run (seeded, 18 scenarios, pending hydrogeologist review): prior expected loss 503.54 m³-eq/week, EVPI 406.24; ranking: logger at R1 402.83 (99.2 % of EVPI), logger at R2 399.79 (98.4 %), pumping test W1→R1 300.88 (74.1 %), documented test D1 W2→R2 195.82 (48.2 %).
+
+### 11.2 Verification
+
+| Check | Result |
+|---|---|
+| `pytest -v` (PostgreSQL 16 via `KUAN_TEST_DATABASE_URL`) | **252 passed**, 0 skipped (160 engine, 92 API; 39 PostgreSQL-parametrised cases; migration 0004 tested from a legacy 0003 database on SQLite and PostgreSQL) |
+| CALC-01 / CALC-02 | Reproduced unchanged (T-MATH-11, T-VOI-03, API golden tests; hero scene: label diffs only) |
+| ruff check / format, mypy | clean |
+| Vitest | **47 passed** (12 files) |
+| tsc, ESLint, `npm run build` | 0 errors |
+| Playwright (dev stack; dev database migrated from a pre-0004 copy) | **37 passed** (adds `davanagere.spec.ts`: default cluster banner, priors, live plans, 3D consistency, hypothetical logs, EVSI, zero "synthetic" on every route of both clusters) |
+| Smoke S1–S10 | 7 pass, 2 partial, 1 skip, 0 fail (as before) |
+| "synthetic" in `apps/web/src`, `apps/web/dist`, `apps/web/public/snapshot` | 0 |
+
+### 11.3 Known limitations
+
+* The cited priors are **CIT**: the CGWB/NAQUIM portal was unreachable from this environment; title, year and page must be checked against the originals before external use. Two stage-of-extraction assessments (85.65 % and 91 %) are shown side by side.
+* Specific yield is used as an effective storativity prior; T0 assumptions are violated by hard rock.
+* Records stored before migration 0004 keep their original text; the API reads their labels in today's terms. Downgrading 0004 deletes `hypothetical` borehole intervals (not representable before it).
+* The snapshot roughly doubled in size (18 → 34.7 MB).
+
 ## Related documents
 
 [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) · [FUNCTIONAL_NONFUNCTIONAL_REQUIREMENTS.md](FUNCTIONAL_NONFUNCTIONAL_REQUIREMENTS.md) · [VALIDATION_AND_TEST_STRATEGY.md](VALIDATION_AND_TEST_STRATEGY.md) · [SECURITY_PRIVACY_AND_GOVERNANCE.md](SECURITY_PRIVACY_AND_GOVERNANCE.md) · [RISK_REGISTER.md](RISK_REGISTER.md) · [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md)

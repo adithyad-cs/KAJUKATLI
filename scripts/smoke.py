@@ -2,7 +2,7 @@
 
 Usage:  uv run python scripts/smoke.py [--api http://127.0.0.1:8000] [--web http://127.0.0.1:5173]
 
-Writes to the target: S5 seeds the synthetic demo cluster (idempotent) and S6 creates one scenario-robust run.
+Writes to the target: S5 seeds the CALC-01 benchmark and the Davanagere hybrid cluster (idempotent) and S6 creates one scenario-robust run.
 Checks that do not apply to the M1 local configuration are reported as SKIP or PARTIAL with the reason; they are
 never counted as passed. Exit code 1 if any check fails.
 """
@@ -20,7 +20,8 @@ from typing import Any
 
 # Documented golden value [CALC-01] (docs/MATHEMATICAL_OPTIMIZATION_MODEL.md §13). The API must compute it.
 GOLDEN_SCN_FULFILMENT_PCT = 73.59
-DEMO_CLUSTER = "clu_demo_synthetic"
+DEMO_CLUSTER = "clu_calc01_benchmark"
+HYBRID_CLUSTER = "davanagere-hybrid-01"
 DEMO_PLANNING_SCENARIO = "psc_demo_week"
 TOLERANCE_M = 1e-6
 
@@ -87,15 +88,25 @@ def main() -> int:
 
     def s5() -> tuple[str, str]:
         status, _, _ = call("POST", f"{api}/clusters/demo")
+        h_status, _, _ = call("POST", f"{api}/clusters/davanagere-hybrid")
+        h = get_json(f"{api}/clusters/{HYBRID_CLUSTER}")
         c = get_json(f"{api}/clusters/{DEMO_CLUSTER}")
         wells = get_json(f"{api}/clusters/{DEMO_CLUSTER}/wells")
         receptors = get_json(f"{api}/clusters/{DEMO_CLUSTER}/receptors")
         n_w = len(wells.get("items", wells)) if isinstance(wells, dict) else len(wells)
         n_r = len(receptors.get("items", receptors)) if isinstance(receptors, dict) else len(receptors)
-        ok = status in (200, 201) and c.get("is_synthetic") is True and n_w > 0 and n_r > 0
-        return (
-            "PASS" if ok else "FAIL"
-        ), f"seed HTTP {status}; is_synthetic={c.get('is_synthetic')}; {n_w} wells, {n_r} receptors"
+        ok = (
+            status in (200, 201)
+            and h_status in (200, 201)
+            and c.get("is_software_test") is True
+            and h.get("cluster_kind") == "cited_prior_hybrid"
+            and n_w > 0
+            and n_r > 0
+        )
+        return ("PASS" if ok else "FAIL"), (
+            f"seed HTTP {status}/{h_status}; benchmark is_software_test={c.get('is_software_test')}; "
+            f"hybrid kind={h.get('cluster_kind')}; {n_w} wells, {n_r} receptors"
+        )
 
     def s6() -> tuple[str, str]:
         body = {"planning_scenario_id": DEMO_PLANNING_SCENARIO, "formulation": "scn"}

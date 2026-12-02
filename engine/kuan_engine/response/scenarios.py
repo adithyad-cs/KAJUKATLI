@@ -13,15 +13,15 @@ from itertools import product
 import numpy as np
 
 from .. import MODEL_VERSION
-from ..domain import CalibrationStatus, Receptor, ResponseScenario, ScenarioSet, SetRole, Well
+from ..domain import CalibrationStatus, DataClass, Receptor, ResponseScenario, ScenarioSet, SetRole, Well
 from .theis import distance_m, theis_alpha
 
 T0_LIMITATIONS = (
     "Theis T0: homogeneous, isotropic, confined, infinite aquifer assumed; hard-rock aquifers violate these assumptions",
     "weekly response only; no delayed drawdown, recovery or carry-over between weeks",
     "linear superposition assumed over the operating range (not checked for T0)",
-    "synthetic parameters; not regional estimates for any real site",
 )
+BENCHMARK_PARAMETER_NOTE = "software-test benchmark parameters; not regional estimates for any real site"
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,9 @@ def theis_t0_scenario(
     transmissivity_m2_per_day: float,
     storativity: float,
     hypothesis: ConnectionHypothesis,
-    calibration_status: CalibrationStatus = "synthetic",
+    calibration_status: CalibrationStatus = "software_test",
+    data_class: DataClass = "software_test",
+    parameter_note: str = BENCHMARK_PARAMETER_NOTE,
 ) -> ResponseScenario:
     alpha = np.zeros((len(receptors), len(wells)))
     for j, rec in enumerate(receptors):
@@ -76,10 +78,11 @@ def theis_t0_scenario(
             "connection_hypothesis": hypothesis.as_parameters(),
         },
         calibration_status=calibration_status,
-        data_class="synthetic",
+        data_class=data_class,
         uncertainty_method="expert_bounds",
         model_version=MODEL_VERSION,
         limitations=T0_LIMITATIONS
+        + (parameter_note,)
         + (
             ("expert-assumed connection hypothesis; to be tested by a controlled pumping test",)
             if hypothesis.multiplier != 1.0
@@ -98,10 +101,13 @@ def theis_t0_set(
     storativities: tuple[float, ...],
     hypotheses: tuple[ConnectionHypothesis, ...],
     nominal: tuple[float, float, str] | None = None,
+    calibration_status: CalibrationStatus = "software_test",
+    data_class: DataClass = "software_test",
+    parameter_note: str = BENCHMARK_PARAMETER_NOTE,
 ) -> ScenarioSet:
     """Full factorial ensemble T × S × hypothesis (deterministic; no random seed needed)."""
     scenarios = tuple(
-        theis_t0_scenario(wells, receptors, t, s, h)
+        theis_t0_scenario(wells, receptors, t, s, h, calibration_status, data_class, parameter_note)
         for t, s, h in product(transmissivities_m2_per_day, storativities, hypotheses)
     )
     nominal_id = None

@@ -9,7 +9,7 @@ Under the Phase 1 default pattern (equivalent continuous rate q/7 m³/day) and m
     α = F(r, 7 d) / 7    [m per (m³/week)]
 
 Hard-rock caveat: Theis assumes a homogeneous, isotropic, confined, infinite aquifer. Weathered–fractured
-crystalline aquifers violate all four assumptions, so T0 output is SYNTHETIC / screening only and can never be
+crystalline aquifers violate all four assumptions, so T0 output is a screening estimate only and can never be
 labelled field-ready.
 """
 

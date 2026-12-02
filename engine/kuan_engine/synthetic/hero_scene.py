@@ -1,11 +1,11 @@
-"""Scene data for the landing hero: a dramatised view of the synthetic demonstration cluster.
+"""Scene data for the landing hero: a dramatised view of the CALC-01 software-test benchmark.
 
 Every value the hero shows comes from this function, so the landing page never invents numbers:
 
-* the synthetic terrain and the conceptual layer surfaces (data class ``conceptual``);
-* the synthetic wells, borehole logs and receptors (``synthetic``);
+* the benchmark terrain and the conceptual layer surfaces (data class ``conceptual``);
+* the benchmark wells, borehole logs and receptors (``software_test``);
 * the scenario-robust (P-SCN) plan, the deterministic plan for comparison, and the robust plan's modelled drawdown
-  under the nominal response (``modelled`` from synthetic inputs; depth-averaged Theis T0 approximation).
+  under the nominal response (``derived`` from benchmark inputs; depth-averaged Theis T0 approximation).
 
 The web app imports the exported JSON (``scripts/export_hero_scene.py``); ``engine/tests/test_hero_scene.py`` fails
 when the committed asset no longer matches this function.
@@ -34,8 +34,8 @@ HERO_FORMAT = "kuan-hero-scene/1"
 # 1 km square around the cluster, 25 m spacing. No well or receptor lies on a node, so no node sits on the
 # logarithmic singularity of the Theis response at a pumping well.
 HERO_GRID = GridSpec(origin_x_m=-150.0, origin_y_m=-380.0, spacing_m=25.0, nx=41, ny=41)
-SOIL_THICKNESS_M = 1.5  # as in the synthetic borehole logs
-BLOCK_BOTTOM_MASL = 490.0  # below the deepest synthetic well bottom (W2: 499 m asl)
+SOIL_THICKNESS_M = 1.5  # as in the benchmark borehole logs
+BLOCK_BOTTOM_MASL = 490.0  # below the deepest benchmark well bottom (W2: 499 m asl)
 BINDING_TOLERANCE_M = 1e-6
 
 
@@ -83,7 +83,7 @@ def hero_scene_data() -> dict[str, Any]:
                 "robust_limited_by": limits[i],
                 "deterministic_pumping_m3_per_week": round(float(q_det[i]), 1),
                 "deterministic_limited_by": limits_det[i],
-                "data_class": "synthetic",
+                "data_class": "software_test",
             }
         )
 
@@ -104,18 +104,18 @@ def hero_scene_data() -> dict[str, Any]:
                 "robust_nominal_drawdown_m": None if nominal_dd is None else round(float(nominal_dd), 3),
                 "robust_worst_drawdown_m": None if worst is None else round(float(worst), 3),
                 "binding": margin is not None and margin <= BINDING_TOLERANCE_M,
-                "data_class": "synthetic",
+                "data_class": "software_test",
             }
         )
 
     return {
         "format": HERO_FORMAT,
-        "generated_by": "scripts/export_hero_scene.py (kuan_engine.synthetic.hero_scene)",
+        "generated_by": "scripts/export_hero_scene.py (KUAN engine hero-scene export)",
         "engine_version": ENGINE_VERSION,
         "model_version": MODEL_VERSION,
         "cluster_id": demo.cluster_id,
         "crs": demo.crs,
-        "notice": "Synthetic demonstration cluster: not a real site. Values are software-test values, not field data.",
+        "notice": "CALC-01 software-test benchmark: not a real site. Values are software-test values, not field data.",
         "grid": {
             "origin_x_m": HERO_GRID.origin_x_m,
             "origin_y_m": HERO_GRID.origin_y_m,

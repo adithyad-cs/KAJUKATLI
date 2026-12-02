@@ -11,11 +11,23 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from .domain import normalize_data_class
 from .units import HOURS_PER_WEEK_MAX, UNIT_ALPHA, UnitError, to_m3_per_week
 
 Severity = Literal["blocker", "warning", "info"]
 KNOWN_CRS_PREFIXES = ("EPSG:", "KUAN-LOCAL-SYNTH")
-DATA_CLASSES = {"measured", "interpreted", "modelled", "simulated", "synthetic", "conceptual"}
+DATA_CLASSES = {
+    "measured",
+    "interpreted",
+    "modelled",
+    "simulated",
+    "conceptual",
+    "cited_prior",
+    "hypothetical",
+    "derived",
+    "software_test",
+    "synthetic",  # legacy spelling of software_test, accepted on input
+}
 DISCHARGE_PLAUSIBLE_MAX_M3_PER_H = 200.0
 
 
@@ -96,7 +108,7 @@ def validate_bundle(bundle: dict[str, Any]) -> ValidationReport:
                 None,
                 "crs",
                 f"CRS '{crs}' is missing or not recognised",
-                "Declare an EPSG code (e.g. EPSG:32643) or KUAN-LOCAL-SYNTH for synthetic data",
+                "Declare an EPSG code (e.g. EPSG:32643) or KUAN-LOCAL-SYNTH for software-test benchmark data",
             )
         )
 
@@ -153,7 +165,7 @@ def validate_bundle(bundle: dict[str, Any]) -> ValidationReport:
                     wid,
                     "data_class",
                     "Data class missing or unknown",
-                    "Declare measured / interpreted / modelled / simulated / synthetic / conceptual",
+                    "Declare measured / interpreted / modelled / simulated / conceptual / cited_prior / hypothetical / derived / software_test",
                 )
             )
         rate, hours = _num(w.get("pump_rate_m3_per_h")), _num(w.get("allowed_hours_per_week"))
@@ -435,7 +447,12 @@ def validate_bundle(bundle: dict[str, Any]) -> ValidationReport:
                     "Declare the nominal scenario",
                 )
             )
-        if any(s.get("data_class") == "synthetic" for s in sset.get("scenarios") or []):
+        classes = {
+            normalize_data_class(s.get(k))
+            for s in sset.get("scenarios") or []
+            for k in ("data_class", "calibration_status")
+        }
+        if "software_test" in classes:
             add(
                 Issue(
                     "V-RESP-02",
@@ -443,8 +460,21 @@ def validate_bundle(bundle: dict[str, Any]) -> ValidationReport:
                     "response",
                     sset.get("set_id"),
                     "data_class",
-                    "Synthetic response scenarios: results are a software demonstration, never field-ready",
+                    "Software-test benchmark response scenarios: results are a software demonstration, never field-ready",
                     "Replace with calibrated scenarios after pumping tests and expert review",
+                )
+            )
+        elif "cited_prior" in classes:
+            add(
+                Issue(
+                    "V-RESP-02",
+                    "info",
+                    "response",
+                    sset.get("set_id"),
+                    "data_class",
+                    "Regional hydrogeological priors cited from CGWB/NAQUIM Davanagere reports, applied to a "
+                    "hypothetical 500 m farm layout; not calibrated to any well",
+                    "Calibrate per-well responses with controlled pumping tests and expert review before field use",
                 )
             )
 

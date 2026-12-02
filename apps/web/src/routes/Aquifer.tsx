@@ -6,7 +6,7 @@ import { useSearchParams } from "react-router";
 import { Button, Callout, DataClassBadge, ErrorState, Panel, Skeleton, StatusChip } from "../components/ui";
 import { Plan2D } from "../features/aquifer-3d/Plan2D";
 import type { AquiferScene, FieldKind, Label, LayerId, PickInfo, SceneData, ViewState } from "../features/aquifer-3d/SceneController";
-import { api, DEMO_CLUSTER_ID } from "../lib/api";
+import { api } from "../lib/api";
 import { hasWebGL2, PROFILE_SETTINGS, type QualityProfile } from "../lib/capabilities";
 import { CIVIDIS, cssGradient, DIVERGING } from "../lib/colors";
 import { fmt } from "../lib/format";
@@ -15,14 +15,15 @@ import { useCluster, useRun, useRunPlan } from "../lib/queries";
 import { useActiveRuns, useWorkspace } from "../lib/store";
 import type { DataClass, Formulation, Run } from "../lib/types";
 
-const LAYERS: { id: LayerId; label: string; cls: DataClass }[] = [
-  { id: "terrain", label: "Terrain", cls: "synthetic" },
+/** Layer list; `inputs` marks layers whose class is the cluster's input class (software_test or hypothetical). */
+const LAYERS: { id: LayerId; label: string; cls: DataClass | "inputs" }[] = [
+  { id: "terrain", label: "Terrain", cls: "conceptual" },
   { id: "conceptual-layers", label: "Conceptual layers and section", cls: "conceptual" },
   { id: "water-table", label: "Static water table (no field shown)", cls: "conceptual" },
-  { id: "wells", label: "Wells: casing, open interval, pump", cls: "synthetic" },
-  { id: "boreholes", label: "Borehole logs (lithology)", cls: "synthetic" },
-  { id: "water-strikes", label: "Water strikes", cls: "synthetic" },
-  { id: "receptors", label: "Protected receptors", cls: "synthetic" },
+  { id: "wells", label: "Wells: casing, open interval, pump", cls: "inputs" },
+  { id: "boreholes", label: "Borehole logs (lithology)", cls: "inputs" },
+  { id: "water-strikes", label: "Water strikes", cls: "inputs" },
+  { id: "receptors", label: "Protected receptors", cls: "inputs" },
 ];
 const NAMES: Record<Formulation, string> = { det: "Deterministic", scn: "Scenario-robust", box: "Box-robust", bud: "Budgeted", poly: "Polyhedral-robust", fair: "Fair robust" };
 
@@ -62,6 +63,9 @@ export default function Aquifer() {
   const psId = useWorkspace((s) => s.planningScenarioId);
   const { quality, setQuality } = useWorkspace();
   const cluster = useCluster();
+  const clusterId = useWorkspace((s) => s.clusterId);
+  const benchmark = cluster.data?.is_software_test ?? false;
+  const inputClass: DataClass = benchmark ? "software_test" : "hypothetical";
   const runPlan = useRunPlan();
   const runA = params.get("a") ?? runs.scn ?? runs.det ?? null;
   const runB = params.get("b") ?? (runA !== runs.det ? runs.det : null) ?? null;
@@ -84,9 +88,9 @@ export default function Aquifer() {
   const scene = useRef<AquiferScene | null>(null);
 
   const sceneQ = useQuery({
-    queryKey: ["scene", runA, runB, scenarioId],
-    queryFn: () => api.scene(DEMO_CLUSTER_ID, runA!, runB, scenarioId),
-    enabled: !!runA,
+    queryKey: ["scene", clusterId, runA, runB, scenarioId],
+    queryFn: () => api.scene(clusterId, runA!, runB, scenarioId),
+    enabled: !!runA && runAData.data?.cluster_id === clusterId,
   });
   const fieldsQ = useQuery({
     queryKey: ["scene-fields", sceneQ.data?.scene_key],
@@ -179,6 +183,8 @@ export default function Aquifer() {
     if (scene.current?.key(e.key)) e.preventDefault();
   };
   const scenarios = [...(optSet?.outcomes ?? []), ...(stressSet?.outcomes ?? [])];
+  const nominalSetId = cluster.data?.scenario_sets.find((x) => x.role === "optimization")?.nominal_scenario_id ?? null;
+  const nominalLabel = scenarios.find((o) => o.scenario_id === nominalSetId)?.label ?? nominalSetId ?? "documented nominal";
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-4">
@@ -186,7 +192,9 @@ export default function Aquifer() {
         <div>
           <p className="label-mono text-muted">Aquifer 3D</p>
           <h1 className="mt-1 text-3xl font-semibold">Modelled drawdown for {runAData.data ? NAMES[runAData.data.formulation].toLowerCase() : "…"} plan</h1>
-          <p className="mt-1 text-sm text-muted">Depth-averaged analytical (Theis T0) response — synthetic. Values in tooltips are true, not exaggerated.</p>
+          <p className="mt-1 text-sm text-muted">
+            Depth-averaged analytical (Theis T0) response — {benchmark ? "software-test benchmark" : "derived from cited regional priors on a hypothetical layout"}. Values in tooltips are true, not exaggerated.
+          </p>
         </div>
         <div className="flex flex-wrap gap-3 text-sm">
           <label>
@@ -215,7 +223,7 @@ export default function Aquifer() {
           <label>
             <span className="mr-2 text-muted">Scenario</span>
             <select className="rounded-xs border border-hair bg-surface-2 px-2 py-1.5" value={scenarioId ?? ""} onChange={(e) => setScenarioId(e.target.value || null)}>
-              <option value="">Nominal (T30 / S0.005 / H1)</option>
+              <option value="">Nominal ({nominalLabel})</option>
               {scenarios.map((o) => (
                 <option key={o.scenario_id} value={o.scenario_id}>
                   {o.label}
@@ -255,7 +263,7 @@ export default function Aquifer() {
                     <input type="checkbox" checked={view.visible[l.id]} onChange={(e) => setView((v) => ({ ...v, visible: { ...v.visible, [l.id]: e.target.checked } }))} />
                     {l.label}
                   </span>
-                  <DataClassBadge cls={l.cls} />
+                  <DataClassBadge cls={l.cls === "inputs" ? inputClass : l.cls} />
                 </label>
               ))}
             </fieldset>
@@ -270,7 +278,7 @@ export default function Aquifer() {
                     size="sm"
                     className="whitespace-nowrap"
                     variant={(view.section?.axis ?? "none") === a ? "primary" : "secondary"}
-                    onClick={() => setView((v) => ({ ...v, section: a === "none" || !sectionRange ? null : { axis: a, value: a === "x" ? 260 : 260 } }))}
+                    onClick={() => setView((v) => ({ ...v, section: a === "none" || !sectionRange ? null : { axis: a, value: Math.round((sectionRange[a][0]! + sectionRange[a][1]!) / 20) * 10 } }))}
                   >
                     {a === "none" ? "Off" : a === "x" ? "North–south" : "East–west"}
                   </Button>
@@ -364,7 +372,7 @@ export default function Aquifer() {
                       {l.text}
                     </span>
                   ))}
-                <span className="label-mono absolute right-3 top-3 text-warning opacity-80">Synthetic</span>
+                <span className="label-mono absolute right-3 top-3 text-warning opacity-80">{benchmark ? "Software test" : "Cited priors · hypothetical layout"}</span>
                 <div className="absolute bottom-3 right-3 rounded-sm bg-overlay px-3 py-2 text-xs">
                   {legend ? (
                     <>
@@ -392,7 +400,7 @@ export default function Aquifer() {
                 <Plan2D field={activeField} diverging={view.field === "difference"} wells={sceneData.wells} receptors={sceneData.receptors} />
                 <div className="mt-2 h-2 w-64" style={{ background: cssGradient(view.field === "difference" ? DIVERGING : CIVIDIS) }} />
                 <p className="num mt-1 text-xs text-muted">
-                  {fmt(legend?.display_range?.[0], 2)} – {fmt(legend?.display_range?.[1], 2)} {legend?.units} · north up · 10 m grid · synthetic
+                  {fmt(legend?.display_range?.[0], 2)} – {fmt(legend?.display_range?.[1], 2)} {legend?.units} · north up · 10 m grid · {benchmark ? "software test" : "derived"}
                 </p>
               </Panel>
             ) : (
@@ -401,7 +409,7 @@ export default function Aquifer() {
           ) : null}
           <p className="mt-2 text-xs text-muted">
             {stats ? `Measured interaction frame time: mean ${fmt(stats.mean_ms, 1)} ms, p95 ${fmt(stats.p95_ms, 1)} ms over ${stats.frames} frames (${PROFILE_SETTINGS[quality].label}). ` : ""}
-            Conceptual layers and borehole logs are synthetic orientation data, not interpreted from field records, and are not used by the Phase 1 response model.
+            Conceptual layers are orientation surfaces and the borehole logs are {benchmark ? "software-test logs" : "hypothetical logs"}; none is interpreted from field records, and none is used by the Phase 1 response model.
           </p>
         </div>
 

@@ -33,7 +33,7 @@ const gate: InterpolationGate = {
   sample_source_types: ["observed"],
 };
 
-const iv = (seq: number, source: "observed" | "interpreted" | "synthetic"): BoreholeOut["intervals"][number] => ({
+const iv = (seq: number, source: "observed" | "interpreted" | "hypothetical"): BoreholeOut["intervals"][number] => ({
   seq,
   from_depth_m: seq * 10,
   to_depth_m: seq * 10 + 10,
@@ -62,9 +62,9 @@ const borehole: BoreholeOut = {
   total_depth_m: 30,
   data_class: "mixed",
   depth_reference: "m below ground level, borehole assumed vertical",
-  provenance: { source_types: { observed: 1, interpreted: 1, synthetic: 1 }, reprojected: false },
+  provenance: { source_types: { observed: 1, interpreted: 1, hypothetical: 1, software_test: 0 }, reprojected: false },
   warnings: [],
-  intervals: [iv(0, "observed"), iv(1, "interpreted"), iv(2, "synthetic")],
+  intervals: [iv(0, "observed"), iv(1, "interpreted"), iv(2, "hypothetical")],
   created_at: null,
 };
 
@@ -126,7 +126,7 @@ const voi = (actions: VoiAction[]): VoiResult => ({
   actions,
   recommendation: { action_id: "a_top", label: "Test a_top", text: "Recommended next measurement: Test a_top.", review_status: "pending_hydrogeologist_review" },
   review_status: "pending_hydrogeologist_review",
-  data_class: "synthetic",
+  data_class: "derived",
   provenance: "derived",
   assumptions: ["A-V01: σ"],
   limitations: ["equal prior weights are an assumption"],
@@ -135,7 +135,7 @@ const voi = (actions: VoiAction[]): VoiResult => ({
   base_run_note: null,
   analysis_hash: "h",
   computed_at: "2026-12-01T00:00:00+00:00",
-  is_synthetic: true,
+  is_software_test: false,
 });
 
 describe("Subsurface evidence", () => {
@@ -153,10 +153,10 @@ describe("Subsurface evidence", () => {
   it("labels every interval's provenance in words, not colour alone", () => {
     render(<BoreholeLog bh={borehole} />);
     const log = screen.getByRole("region", { name: "Interval log of Test log" });
-    for (const word of ["observed", "interpreted", "synthetic"]) expect(within(log).getAllByText(word).length).toBeGreaterThan(0);
+    for (const word of ["observed", "interpreted", "hypothetical"]) expect(within(log).getAllByText(word).length).toBeGreaterThan(0);
     expect(within(log).getByText("int-07")).toBeTruthy();
     expect(within(log).getAllByText("W3 · moderately weathered").length).toBe(3);
-    expect(within(log).getByText("n/a")).toBeTruthy(); // confidence is not shown for synthetic intervals
+    expect(within(log).getByText("n/a")).toBeTruthy(); // confidence is not shown for hypothetical intervals
     expect(within(log).getByText(/never reprojects silently/)).toBeTruthy();
   });
 
@@ -165,10 +165,12 @@ describe("Subsurface evidence", () => {
       <>
         <SourceBadge type="observed" />
         <SourceBadge type="interpreted" />
-        <SourceBadge type="synthetic" />
+        <SourceBadge type="hypothetical" />
+        <SourceBadge type="software_test" />
       </>,
     );
-    expect(screen.getByTitle("Source: synthetic").textContent).toBe("synthetic");
+    expect(screen.getByTitle("Source: hypothetical").textContent).toBe("hypothetical");
+    expect(screen.getByTitle("Source: software test").textContent).toBe("software test");
     expect(screen.getByTitle("Source: observed").textContent).toBe("observed");
   });
 });

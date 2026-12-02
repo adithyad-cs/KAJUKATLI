@@ -36,14 +36,23 @@ export default function Overview() {
           <p className="label-mono text-muted">Overview</p>
           <h1 className="mt-1 text-3xl font-semibold">{c.name}</h1>
           <p className="mt-1 text-sm text-muted">
-            CRS <span className="num">{c.crs}</span> · planning period: one week · data class <DataClassBadge cls={c.data_class} />
+            CRS <span className="num">{c.crs}</span> · planning period: one week · data class{" "}
+            {c.provenance_labels.map((p) => (
+              <span key={p.key} className="mr-1">
+                <DataClassBadge cls={p.key} />
+              </span>
+            ))}
           </p>
         </div>
         <Button variant="primary" onClick={() => void runBoth()} loading={runPlan.isPending} disabled={runPlan.isPending}>
           Run deterministic and robust plans
         </Button>
       </div>
-      {c.notice ? <Callout tone="synthetic" title="Synthetic demonstration data">{c.notice}</Callout> : null}
+      {c.notice ? (
+        <Callout tone="provenance" title={c.is_software_test ? "Software-test benchmark" : "Cited regional priors · hypothetical layout"}>
+          {c.notice}
+        </Callout>
+      ) : null}
       {runPlan.isError ? <ErrorState error={runPlan.error} /> : null}
 
       <div className="grid gap-6 lg:grid-cols-4">
@@ -63,6 +72,78 @@ export default function Overview() {
           <ClusterMap wells={c.wells} receptors={c.receptors} status={scn.data?.receptors} />
         </Panel>
       </div>
+
+      {c.provenance_labels.length ? (
+        <Panel title="Provenance of this cluster" figure="TAB. 00">
+          <ul className="grid gap-3 sm:grid-cols-3" data-testid="provenance-labels">
+            {c.provenance_labels.map((p) => (
+              <li key={p.key} className="rounded-sm border border-hair px-3 py-2 text-sm">
+                <span className="flex items-center gap-2">
+                  <DataClassBadge cls={p.key} />
+                  <span className="text-main">{p.label}</span>
+                </span>
+                <span className="mt-1 block text-xs text-muted">{p.applies_to}</span>
+              </li>
+            ))}
+          </ul>
+          {c.regional_priors?.length ? (
+            <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Cited regional priors">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr>
+                    <Th>Cited regional prior</Th>
+                    <Th>Value</Th>
+                    <Th>Unit</Th>
+                    <Th>Source note</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.regional_priors.map((p) => (
+                    <tr key={p.key}>
+                      <Td>{p.label}</Td>
+                      <Td>{p.value}</Td>
+                      <Td>{p.unit ?? "–"}</Td>
+                      <Td>
+                        <span className="text-xs text-muted">{p.source}</span>
+                      </Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-xs text-muted">Regional figures for the district: none of them describes any well in this layout.</p>
+            </div>
+          ) : null}
+          {c.layout ? (
+            <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Hypothetical layout">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr>
+                    <Th>Hypothetical well</Th>
+                    <Th>Crop</Th>
+                    <Th right>Area (ac)</Th>
+                    <Th right>Crop water use (mm/day)</Th>
+                    <Th right>Pump (HP)</Th>
+                    <Th right>Pump rate (m³/h)</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.layout.wells.map((w) => (
+                    <tr key={w.well_id}>
+                      <Td>{w.name}</Td>
+                      <Td>{w.crop}</Td>
+                      <Td right>{fmt(w.area_ac, 1)}</Td>
+                      <Td right>{fmt(w.crop_water_use_mm_per_day, 1)}</Td>
+                      <Td right>{fmt(w.pump_hp, 1)}</Td>
+                      <Td right>{fmt(w.pump_rate_m3_per_h, 1)}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-xs text-muted">{c.layout.notes.join(" · ")}</p>
+            </div>
+          ) : null}
+        </Panel>
+      ) : null}
 
       <Panel title="Latest plans for this planning scenario" figure="TAB. 01">
         {!det.data && !scn.data ? (

@@ -41,3 +41,14 @@ describe("snapshot fallback trigger", () => {
     expect(isMissingApi(429, "text/plain")).toBe(false);
   });
 });
+
+describe("built-in clusters", () => {
+  it("default to the Davanagere hybrid cluster and keep the CALC-01 benchmark selectable", async () => {
+    const { BENCHMARK_CLUSTER_ID, CLUSTER_OPTIONS, clusterOption, DEFAULT_CLUSTER_ID, HYBRID_CLUSTER_ID } = await import("./api");
+    expect(DEFAULT_CLUSTER_ID).toBe(HYBRID_CLUSTER_ID);
+    expect(CLUSTER_OPTIONS.map((o) => o.id)).toEqual([HYBRID_CLUSTER_ID, BENCHMARK_CLUSTER_ID]);
+    expect(clusterOption(BENCHMARK_CLUSTER_ID).seedPath).toBe("/api/v1/clusters/demo");
+    expect(clusterOption(HYBRID_CLUSTER_ID).seedPath).toBe("/api/v1/clusters/davanagere-hybrid");
+    expect(clusterOption("unknown").id).toBe(HYBRID_CLUSTER_ID); // unknown ids fall back to the default
+  });
+});

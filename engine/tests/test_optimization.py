@@ -25,11 +25,11 @@ from kuan_engine.synthetic.demo_cluster import demo_cluster
 
 
 def _well(i: int, rate: float = 10.0, hours: float = 50.0) -> Well:
-    return Well(f"w{i}", f"W{i}", float(100 * i), 0.0, None, None, None, None, rate, hours, f"P{i}", "synthetic")
+    return Well(f"w{i}", f"W{i}", float(100 * i), 0.0, None, None, None, None, rate, hours, f"P{i}", "software_test")
 
 
 def _receptor(j: int, s0: float | None, smax: float | None) -> Receptor:
-    return Receptor(f"r{j}", f"R{j}", "domestic_well", 50.0, float(40 * j), s0, smax, "test threshold", "synthetic")
+    return Receptor(f"r{j}", f"R{j}", "domestic_well", 50.0, float(40 * j), s0, smax, "test threshold", "software_test")
 
 
 def _scenario(sid: str, alpha: list[list[float]], n_rec: int, n_well: int) -> ResponseScenario:
@@ -41,8 +41,8 @@ def _scenario(sid: str, alpha: list[list[float]], n_rec: int, n_well: int) -> Re
         np.array(alpha),
         "theis_t0",
         {},
-        "synthetic",
-        "synthetic",
+        "software_test",
+        "software_test",
         "expert_bounds",
         "0.1.0",
     )
@@ -50,7 +50,7 @@ def _scenario(sid: str, alpha: list[list[float]], n_rec: int, n_well: int) -> Re
 
 def _problem(n_well: int, receptors: list[Receptor], demand: float = 400.0, eta: float = 0.8) -> PlanningProblem:
     wells = tuple(_well(i) for i in range(n_well))
-    demands = tuple(Demand(w.well_id, demand, eta, "test", "synthetic") for w in wells)
+    demands = tuple(Demand(w.well_id, demand, eta, "test", "software_test") for w in wells)
     return PlanningProblem(wells, demands, tuple(receptors))
 
 
@@ -107,8 +107,8 @@ def test_interior_scenarios_do_not_change_scn() -> None:
         0.5 * sc[0].alpha + 0.5 * sc[5].alpha,
         "theis_t0",
         sc[0].parameters,
-        "synthetic",
-        "synthetic",
+        "software_test",
+        "software_test",
         "expert_bounds",
         "0.1.0",
     )
